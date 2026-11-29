@@ -66,7 +66,6 @@ def main():
     ap.add_argument("--mpcc-horizon", type=int, default=6)
     ap.add_argument("--mpcc-substeps", type=int, default=2)
     ap.add_argument("--bestmodel",default= "runs/ppo/full_v0fix")
-    
     args = ap.parse_args()
     out = args.out if args.mu_scale == 1.0 else os.path.join(args.out, f"mu{args.mu_scale:g}")
     if args.controllers_assume_mu is not None:
