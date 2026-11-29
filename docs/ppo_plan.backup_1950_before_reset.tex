@@ -1,0 +1,250 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{a4paper, margin=1in}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\titleformat{\section}{\large\bfseries}{\thesection}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\newcommand{\todo}[1]{\textcolor{red}{[Pavan Kushal Velagaleti]}}
+% Question prompt: answer it right after, then delete the \q{...}.
+\newcommand{\q}[1]{\textcolor{blue}{\textit{Q: #1}}}
+
+\title{\textbf{AI Racing Project}\\ \large PPO Implementation and Testing Plan\\ \normalsize PPO Workstream -- Team Discussion Draft}
+\author{\todo{your name}}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+%=====================================================================
+\section{Goal and Scope}
+\section{Goal and Scope}
+\noindent\textbf{Problem:}
+We benchmark three vehicle control paradigms on the same simulated race car for autonomous driving: a geometric controller (Pure Pursuit), an optimal controller (MPC/MPCC), and a learned controller (PPO). This document covers the formulation of the learned controller (PPO).
+
+\vspace{0.5em}
+\noindent\textbf{Why Autonomous Racing Is Challenging:}
+Simple hand-coded driving rules fail at high speeds because of three coupled dynamics:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.25em]
+    \item \textbf{Speed vs.\ grip:} Tires have a strict friction limit. Entering a corner too fast causes the car to slide or understeer off the track.
+    \item \textbf{Acting early (lookahead):} Braking must happen \emph{before} the corner. Waiting until the car is already inside the turn is too late, making lookahead and planning essential.
+    \item \textbf{Optimal racing line:} The fastest path is not the track centerline; the controller must learn to cut corners smoothly to maximize exit speed.
+\end{enumerate}
+
+\vspace{0.5em}
+%=====================================================================
+\section{Goal and Scope}
+\noindent\textbf{Problem:}
+We benchmark three vehicle control paradigms on the same simulated race car for autonomous driving: a geometric controller (Pure Pursuit), an optimal controller (MPC/MPCC), and a learned controller (PPO). This document covers the formulation of the learned controller (PPO).
+
+\vspace{0.5em}
+\noindent\textbf{Why Autonomous Racing Is Challenging:}
+Simple hand-coded rules fail at high speeds because of three coupled vehicle dynamics:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.25em]
+    \item \textbf{Speed vs.\ grip:} Tires have a strict friction limit. Entering a corner too fast causes the car to slide or understeer off the track.
+    \item \textbf{Acting early (lookahead):} Braking must happen \emph{before} the corner. Waiting until the car is already inside the turn is too late, making lookahead and planning essential.
+    \item \textbf{Optimal racing line:} The fastest path is not the track centerline; the controller must cut corners smoothly to maximize exit speed.
+\end{enumerate}
+
+\vspace{0.5em}
+\noindent\textbf{Scope Definition:}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \textbf{The task:} Drive a simulated race car around closed-loop tracks as fast as possible while staying strictly within track boundaries.
+    \item \textbf{Under what rules:} Operate under the exact same vehicle physics, control frequency ($\Delta t$), sensor lookahead horizon, and shared actuator limiter as Pure Pursuit and MPCC.
+    \item \textbf{Without what:} Without an explicit vehicle dynamics model or online trajectory optimizer at runtime, and without multi-car traffic, dynamic obstacles, changing surface grip, or real-world hardware deployment.
+    \item \textbf{Measured how:} Evaluated against Pure Pursuit and MPCC on lap time (primary), track completion / off-track violation rate, control smoothness, inference latency, and generalization to an unseen test track.
+\item \textbf{Core question (What PPO answers here):} Can an offline-trained, model-free policy (PPO)—optimizing cumulative reward over a finite episodic horizon—learn optimal braking points and racing lines from interaction alone, matching MPCC's lap time while replacing short-horizon online optimization with a fast neural network forward pass?
+
+\end{itemize}
+
+\vspace{0.5em}
+\vspace{0.5em}
+\noindent\textbf{Out of Scope:}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \textbf{Traffic \& obstacles:} Single-car time trials only; no opponent vehicles, overtaking, or dynamic obstacles.
+    \item \textbf{Raw perception:} Uses structured simulator state and track lookahead rather than raw camera or LiDAR feeds.
+    \item \textbf{Changing physics:} Assumes constant tire grip and fixed vehicle mass (no tire wear, rain, or surface changes).
+    \item \textbf{Online learning \& hardware:} Evaluation uses frozen offline-trained weights in simulation only (no online adaptation or sim-to-real hardware deployment).
+\end{itemize}
+
+
+
+%=====================================================================
+\section{Tools}
+%=====================================================================
+\begin{center}
+\begin{tabular}{p{3.2cm}p{3.8cm}p{7.2cm}}
+\toprule
+\textbf{Purpose} & \textbf{Tool} & \textbf{Why we use it} \\
+\midrule
+RL Algorithm & Stable-Baselines3 (PPO) & Provides a reliable, well-tested PPO implementation with built-in vectorized environment support, gradient clipping, and clean hyperparameter configuration. \\
+\addlinespace[0.3em]
+Environment API & Gymnasium & Standardizes the \texttt{reset()} and \texttt{step()} interface, cleanly decoupling our PPO agent from Cristhian's simulator and allowing drop-in placeholder testing. \\
+\addlinespace[0.3em]
+Deep Learning & PyTorch & Powers the actor-critic neural networks, supports GPU acceleration during offline training, and enables fast sub-millisecond forward passes at evaluation time. \\
+\addlinespace[0.3em]
+Experiment Logging & TensorBoard / W\&B & Tracks episode return, lap completion rate, off-track terminations, and policy entropy across seeds to diagnose training stability. \\
+\addlinespace[0.3em]
+Benchmarking \& Plots & NumPy / Matplotlib & Computes lap times, speed/steering profiles, and trajectory overlays to compare PPO directly against Pure Pursuit and MPCC. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%=====================================================================
+%=====================================================================
+\section{Dependency on the Environment}
+\noindent\textbf{Required Interface from the Environment Workstream (Cristhian's Plan):}
+To train and benchmark PPO fairly against Pure Pursuit and MPCC, the simulator must expose a standard \texttt{Gymnasium}-compatible interface with the following guarantees:
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \textbf{Core API \& Determinism:} Standard \texttt{reset(seed, options)} and \texttt{step(action)} methods supporting deterministic seeding for reproducible multi-seed runs.
+    \item \textbf{Synchronized Control Step ($\Delta t$):} Fixed control timestep (e.g., $20\text{--}50\text{ Hz}$) matching Pure Pursuit and MPCC, handling any internal physics sub-stepping transparently.
+    \item \textbf{State \& Lookahead Observation:} Egocentric vehicle states ($v_x, v_y$, yaw rate $\dot{\psi}$, slip angle, previous actions) plus track-relative features (lateral centerline error $e_y$, heading error $e_\psi$, and upcoming centerline waypoints/curvatures over the shared lookahead horizon).
+    \item \textbf{Shared Action Limiter Hook:} Accepts normalized policy outputs $[-1, 1]^2$ and routes them through the exact same steering, steering-rate, and longitudinal acceleration/braking limiter used by MPCC and Pure Pursuit.
+    \item \textbf{Step Info Dictionary (\texttt{info}):} Returns centerline progress ($\Delta s$), cumulative lap progress ($s$), off-track boolean flag, lap completion flag, and active track ID for reward computation and logging.
+    \item \textbf{Custom Reset Options:} Ability to spawn the car at random track waypoints $s_0$ with randomized initial velocities (essential for training across all corners without getting stuck on turn 1).
+    \item \textbf{Headless \& Vectorized Execution:} Ability to run without rendering at high speed across multiple parallel worker processes (\texttt{SubprocVecEnv}).
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Placeholder Plan (Developing Before the Final Simulator Is Ready):}
+To avoid blocking PPO development while the full vehicle simulator is finalized, we will build and validate our pipeline against a lightweight mock environment:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.25em]
+    \item \textbf{Kinematic Bicycle Mock Env:} Implement a fast, pure-Python/NumPy \texttt{Gymnasium} environment using a dynamic/kinematic bicycle model with tire slip limits on a parameterized closed-loop spline track (straights, hairpins, and chicanes).
+    \item \textbf{Contract-Matched Wrapper:} Wrap the mock environment with the exact observation dictionary, shared action limiter, and \texttt{info} keys agreed upon with Cristhian's interface spec.
+    \item \textbf{Early Pipeline Verification:} Use this placeholder to unit-test reward shaping, random waypoint resets, \texttt{VecNormalize} wrappers, TensorBoard logging, and PPO convergence before swapping in the official simulator backend.
+\end{enumerate}
+
+%=====================================================================
+\section{RL Problem Formulation}
+\q{One line: reward $r = -\ell$ relative to the course's cost notation.}
+
+\subsection{Observation}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \q{Which car-state entries, and why body-frame velocities instead of world $X, Y$?}
+    \item \q{Which track-relative entries ($e_c$, $e_\psi$), and why relative to the track?}
+    \item \q{How many lookahead points, how far ahead, and why is the current curvature not enough?}
+    \item \q{Why include the current steering angle / previous action?}
+    \item \q{How is the observation normalized, and why?}
+    \item \q{Is the observation Markov enough: does it contain everything needed to predict what happens next?}
+\end{itemize}
+
+\subsection{Action}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \q{What does the policy output, and in what range?}
+    \item \q{How does it map to real steering/throttle, and why the shared limiter?}
+\end{itemize}
+
+\subsection{Reward}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \q{Write the full reward expression.}
+    \item \q{Progress term: why $\Delta s$ and not speed? How is the lap-line wrap handled?}
+    \item \q{Smoothness term: what goes wrong without it?}
+    \item \q{Off-track penalty: what size, and why not huge?}
+    \item \q{Starting weights, and how will you tune them?}
+    \item \q{DP check: with this reward, what long-term strategy maximizes $V$? Does it match what you want (e.g.\ no crawling)?}
+\end{itemize}
+
+\subsection{Episode Start and End}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \q{Where do episodes start, and why random positions?}
+    \item \q{What is \emph{terminated} (off-track) vs.\ \emph{truncated} (time limit), and why keep them separate?}
+    \item \q{What is the no-progress rule, and why is it needed?}
+\end{itemize}
+
+%=====================================================================
+\section{Training Setup}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \q{PPO in 2--3 sentences (clipping, critic, GAE) with a citation.}
+    \item \q{Key hyperparameters ($\gamma$, $\lambda$, clip $\epsilon$, epochs, batch size, learning rate): starting values and their source.}
+    \item \q{Which $\gamma$, and what effective horizon $1/(1-\gamma)$ in seconds at 20\,Hz? Is it long enough to brake before corners?}
+    \item \q{Network size; CPU or GPU, and why?}
+    \item \q{Number of parallel envs, total training steps, expected wall-clock time.}
+    \item \q{How many seeds, and how are results reported?}
+    \item \q{What is logged (TensorBoard curves, rendered rollouts, checkpoints)?}
+\end{itemize}
+
+%=====================================================================
+\section{Step-by-Step Implementation}
+% Same format as the MPCC plan: each step has a concrete test.
+
+\subsection*{Step 1 -- \q{toy-task sanity run?}}
+\textbf{Test:} \q{What result proves the pipeline works?}
+
+\subsection*{Step 2 -- \q{placeholder env?}}
+\textbf{Test:} \q{How do you check the env is correct before training?}
+
+\subsection*{Step 3 -- \q{first training with a progress-only reward?}}
+\textbf{Test:} \q{What behavior must you see?}
+
+\subsection*{Step 4 -- \q{full reward, added one term at a time?}}
+\textbf{Test:} \q{What does "one full lap" mean as a pass criterion?}
+
+\subsection*{Step 5 -- \q{swap to the MuJoCo env?}}
+\textbf{Test:} \q{What should not change in your code?}
+
+\subsection*{Step 6 -- \q{experiments: seeds, ablations, robustness?}}
+\textbf{Test:} \q{What makes a result valid?}
+
+%=====================================================================
+\section{Experiments and Success Criteria}
+\begin{center}
+\begin{tabular}{l p{0.3\textwidth} p{0.3\textwidth}}
+\toprule
+Metric & What it tells us & Success criterion\\
+\midrule
+\q{} & \q{} & \q{}\\
+\q{} & \q{} & \q{}\\
+\q{} & \q{} & \q{}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \q{Which ablations (one change at a time)?}
+    \item \q{Which robustness tests (friction change, unseen track), compared against which controller?}
+\end{itemize}
+
+%=====================================================================
+\section{Risks and Mitigations}
+\begin{center}
+\begin{tabular}{p{0.45\textwidth}p{0.45\textwidth}}
+\toprule
+Risk & Mitigation\\
+\midrule
+\q{env late?} & \q{}\\
+\q{reward hacking?} & \q{}\\
+\q{training too slow?} & \q{}\\
+\q{PPO learns nothing / unstable?} & \q{}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%=====================================================================
+\section{Work Plan}
+% Deadlines: pre-report 12-03, presentation 12-10, final report 12-17.
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Dates & Work & Deliverable\\
+\midrule
+\q{} & \q{} & \q{}\\
+\q{} & \q{} & \q{}\\
+\q{} & \q{} & \q{}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%=====================================================================
+\section{Team Coordination}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \q{What must be agreed with Cristhian (interface, settings, date)?}
+    \item \q{What must be agreed with Nathaly (metrics, eval protocol)?}
+    \item \q{What must be agreed with Berinay (fair comparison: same limits, same tracks)?}
+\end{itemize}
+
+\end{document}

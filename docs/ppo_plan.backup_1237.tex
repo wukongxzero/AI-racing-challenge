@@ -1,0 +1,162 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{a4paper, margin=1in}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\titleformat{\section}{\large\bfseries}{\thesection}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\title{\textbf{AI Racing Project}\\ \large PPO Implementation and Testing Plan\\ \normalsize PPO Workstream -- Team Discussion Draft}
+\author{\todo{your name}}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+%=====================================================================
+\section{Goal and Scope}
+% What the PPO agent must do, and the minimum vs. better result
+% (cf. Berinay's MPCC plan: "minimum success" / "better result").
+
+\noindent\textbf{GOAL:} What does the agent really do here, and what is its role in RL-vs-OC?
+
+\vspace{0.5em}
+\noindent\textbf{Scope:}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.25em]
+    \item \textbf{The task:} What does the car have to do on the track?
+    \item \textbf{Under what rules:} \todo{rules}
+    \item \textbf{Without what:} \todo{constraints}
+    \item \textbf{Measure how:} \todo{metrics}
+    \item \textbf{Core question:} What question does PPO answer here?
+\end{itemize}
+
+%=====================================================================
+\section{Tools}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Purpose & Tool & Why we use it \\
+\midrule
+Algorithm & & \\
+ & & \\
+ & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%=====================================================================
+\section{Dependency on the Environment}
+% What you need from the environment workstream (interface items from
+% Cristhian's plan) and what you build against until it is ready.
+1.What do i need from the environment? 
+
+\\
+2. what is blocked until it is ready and what is not ?
+\\ 
+3. How do I work in the meantime ? 
+\\ 
+The date i need this by 
+
+\todo{interface needs, placeholder plan}
+
+%=====================================================================
+\section{RL Problem Formulation}
+\subsection{Observation}
+% Each entry and why it is there; normalization.
+
+\todo{observation}
+
+\subsection{Action}
+% What the policy outputs, range, how it maps to the shared limiter.
+
+\todo{action}
+
+\subsection{Reward}
+% Each term, its weight, and what behavior it encourages or prevents.
+
+\todo{reward}
+
+\subsection{Episode Start and End}
+% Start positions; terminated vs. truncated; off-track and no-progress rules.
+
+\todo{reset, termination, truncation}
+
+%=====================================================================
+\section{Training Setup}
+% Algorithm settings, network, number of parallel envs, total steps,
+% seeds, what is logged.
+
+\todo{training setup}
+
+%=====================================================================
+\section{Step-by-Step Implementation}
+% Steps with a test for each (same format as the MPCC plan).
+
+\subsection*{Step 1 -- \todo{}}
+\textbf{Test:} \todo{}
+
+\subsection*{Step 2 -- \todo{}}
+\textbf{Test:} \todo{}
+
+\subsection*{Step 3 -- \todo{}}
+\textbf{Test:} \todo{}
+
+\subsection*{Step 4 -- \todo{}}
+\textbf{Test:} \todo{}
+
+%=====================================================================
+\section{Experiments and Success Criteria}
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Metric & What it tells us\\
+\midrule
+\todo{} & \\
+\todo{} & \\
+\todo{} & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%=====================================================================
+\section{Risks and Mitigations}
+\begin{center}
+\begin{tabular}{p{0.45\textwidth}p{0.45\textwidth}}
+\toprule
+Risk & Mitigation\\
+\midrule
+\todo{} & \\
+\todo{} & \\
+\todo{} & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%=====================================================================
+\section{Work Plan}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Dates & Work & Deliverable\\
+\midrule
+\todo{} & & \\
+\todo{} & & \\
+\todo{} & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%=====================================================================
+\section{Team Coordination}
+% What you need decided with the others (simulator choice, interface, metrics).
+
+\todo{coordination}
+
+\end{document}

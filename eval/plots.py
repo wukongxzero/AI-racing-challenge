@@ -122,7 +122,10 @@ def plot_lap_times(results, path):
     """Best lap per driver and track (horizontal bars, value labels)."""
     rows = [(f"{r['name']} ({r['track']})", r["metrics"].get("best_lap"), color_for(r["name"], i))
             for i, r in enumerate(results) if r["metrics"].get("best_lap")]
+    if not rows: 
+        return 
     fig, ax = plt.subplots(figsize=(8, 0.6 * len(rows) + 1.5))
+      
     _style(ax)
     ax.grid(axis="y", visible=False)
     ys = np.arange(len(rows))
