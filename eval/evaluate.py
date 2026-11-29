@@ -37,10 +37,17 @@ def make_mpcc(env, args):
     return MPCCDriver(env, speed=args.mpcc_speed, horizon=args.mpcc_horizon, substeps=args.mpcc_substeps)
 
 
-# TODO (Pavan): def make_ppo(env, args): model = PPO.load(...); return lambda obs, info: model.predict(obs, deterministic=True)[0]
-DRIVERS = {"pure_pursuit": ("Pure Pursuit", make_pure_pursuit),
-           "mpcc": ("MPCC", make_mpcc)}
+def make_ppo(env,args): 
+    from controllers.ppo.driver import PPODriver
+    driver = PPODriver(args.bestmodel)
+    return lambda obs, info: driver(info)
 
+
+DRIVERS = {
+    "pure_pursuit": ("Pure Pursuit", make_pure_pursuit),
+    "mpcc": ("MPCC", make_mpcc),
+    "ppo": ("PPO", make_ppo),
+}
 
 def main():
     ap = argparse.ArgumentParser()
@@ -58,6 +65,7 @@ def main():
     ap.add_argument("--mpcc-speed", type=float, default=8.0, help="MPCC speed cap (m/s)")
     ap.add_argument("--mpcc-horizon", type=int, default=6)
     ap.add_argument("--mpcc-substeps", type=int, default=2)
+    ap.add_argument("--bestmodel",default= "runs/ppo/full_v0fix")
     args = ap.parse_args()
     out = args.out if args.mu_scale == 1.0 else os.path.join(args.out, f"mu{args.mu_scale:g}")
     if args.controllers_assume_mu is not None:
