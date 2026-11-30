@@ -16,20 +16,28 @@ demo laps of the training track). For each 50 ms step the model predicts the nex
 the logged state, the commanded acceleration (throttle * a_max or b_max) and the logged wheel
 angle (it moves linearly within the step, as the rate limiter makes it). Least squares
 (scipy.optimize.least_squares) minimises the one-step errors in vx, vy and yaw rate, each
-divided by its typical size. Steps below 1 m/s (the model breaks down at standstill), at top
-speed (motor cut-off) and while braking (ABS) are left out of the fit.
+divided by its typical size. Steps below 1 m/s (the model breaks down at standstill) and at top
+speed (motor cut-off) are left out. Braking steps are included (the car brakes at b_max, as
+the model assumes); leaving them out made the model predict the yaw rate while braking clearly
+worse (0.36 vs 0.29 rad/s one step ahead) and the 0.4 s error larger (10.7 vs 8.7 cm).
 Checked on separate drives (different random seeds + the hidden track): one-step errors and
 the error after 0.4 s (an MPCC horizon) of open-loop prediction, compared with the NumPy car's
 tire numbers (Liniger) that the MuJoCo car's car_params had before.
 
-Stiffness cap (B <= 20). The best fit has very stiff tires (B_f ~107, B_r ~147: the MuJoCo
-car barely slips) and predicts best (2.9 cm / 1.4 deg after 0.4 s), but MPCC with 2 RK4
-sub-steps per 50 ms then crawls (no lap): its coarse integration can't follow such stiff
-tires. Tested caps (MPCC driving the MuJoCo car, horizon 6, 2 sub-steps): B <= 10, 15, 20
-drive as well as with the Liniger numbers; B <= 30 already leaves the road once and solves
-slowly. B <= 20 is the stiffest that works as before and predicts 3x better than Liniger
-(6.0 cm / 2.8 deg after 0.4 s vs 18 cm / 5.2 deg). Those numbers are the MuJoCo car's
-car_params; the uncapped fit is printed too (for an MPCC with more integration sub-steps).
+Stiffness cap (B <= 10). The best fit wants very stiff tires (B_f ~130, B_r at the search
+limit 200: the MuJoCo car barely slips) and predicts best (3.6 cm / 1.3 deg after 0.4 s;
+2.9 cm / 1.4 deg when fitted without braking steps), but the team's dynamic
+MPCC (2 RK4 sub-steps per 50 ms) then crawls without a lap: stiff tires make its solves slow
+and its coarse integration poor. Tested with the MPCC driving the MuJoCo car:
+  * controllers/mpc/driver.py RACE preset (horizon 8, at most 35 ms per solve): B <= 5, 8, 10
+    -> 0 fallbacks, laps as with the Liniger numbers (median solve ~10 ms, 95 % < 15 ms, as
+    with Liniger); B <= 15 -> 12-81 fallbacks and a slow first lap; B <= 20 -> 96-720.
+  * eval/drivers.py MPCC (horizon 6, no time limit): fine up to B <= 20, B <= 30 left the road.
+B <= 10 is the stiffest that the RACE preset runs as before. Those numbers are the MuJoCo
+car's car_params; the uncapped fit is printed too (for an MPCC with more integration
+sub-steps or more time per solve). Run this script for the comparison with the Liniger
+numbers (the numbers in sim/README.md come from it). One honest gap: while braking, the
+Liniger numbers still predict the yaw rate one step ahead a little better.
 """
 from __future__ import annotations
 
@@ -131,9 +139,9 @@ def collect(seeds, seconds=60.0, track=None):
 
 
 def usable(data, p):
-    """Steps the model is meant for: moving (> 1 m/s), below top speed, not braking."""
-    before_vx, thr, after_vx = data[:, 3], data[:, 7], data[:, 11]
-    return (before_vx > 1.0) & (after_vx > 1.0) & (thr >= 0.0) & (before_vx < p.v_max - 0.2)
+    """Steps the model is meant for: moving (> 1 m/s) and below top speed."""
+    before_vx, after_vx = data[:, 3], data[:, 11]
+    return (before_vx > 1.0) & (after_vx > 1.0) & (before_vx < p.v_max - 0.2)
 
 
 def _split(data, p):
@@ -158,7 +166,7 @@ STARTS = ((2.6, 1.2, 3.4, 1.27), (20.0, 1.0, 20.0, 1.0), (150.0, 0.6, 150.0, 0.6
           (60.0, 1.8, 10.0, 1.8), (5.0, 1.5, 50.0, 0.8))
 
 
-STIFFNESS_CAP = 20.0   # largest B allowed (see "Stiffness cap" above)
+STIFFNESS_CAP = 10.0   # largest B allowed (see "Stiffness cap" above)
 
 
 def fit(data, p, starts=STARTS, b_max=STIFFNESS_CAP):

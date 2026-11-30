@@ -52,12 +52,17 @@ What the environment provides for each part.
   F = discretize(f, dt=0.05)          # one 50 ms step, RK4 like the simulator
   ```
   NumPy car: identical to the simulator. MuJoCo car: a bicycle model *fitted* to it
-  (`sim/fit_model.py`): 0.4 s ahead it is off by 6.0 cm / 2.8° (median; 90 %: 14 cm / 7°). Its
-  tire stiffness is capped (B ≤ 20) because the best fit (B_f 106.7, C_f 0.7146, B_r 146.9,
-  C_r 0.8121; 2.9 cm / 1.4°) made the dynamic MPCC with 2 RK4 sub-steps crawl without a lap.
-  With the capped fit the dynamic MPCC (horizon 6, 2 sub-steps) lapped the MuJoCo car in
-  17.54 s (training) / 14.19 s (hidden), 0 off-track, steering-rate rms 1.26 (2.90 with the
-  NumPy car's tire numbers).
+  (`sim/fit_model.py`): 0.4 s ahead it is off by 8.7 cm / 3.7° (median over all driving incl.
+  braking; 90 %: 20 cm / 9.5°), vs 17.8 cm / 4.9° with the NumPy car's tire numbers; while
+  braking, the NumPy car's numbers predict the yaw rate one step ahead a little better. Its tire
+  stiffness is capped (B ≤ 10): with stiffer tires the solves get slower; with
+  `controllers/mpc/driver.py`'s RACE preset (35 ms per solve) B ≤ 15 already gave 12-81
+  fallbacks, B ≤ 10 none or one (median solve ~10 ms, 95 % < 17 ms, as with the NumPy car's
+  tire numbers). The uncapped fit (tires as stiff as allowed) predicts 3.6 cm / 1.3° but made
+  the dynamic MPCC crawl without a lap. On the MuJoCo car with the fitted numbers the dynamic
+  MPCC lapped: RACE preset 17.4 s / 14.1 s (training / hidden, 0 off-track);
+  `eval/evaluate.py --car mujoco` (horizon 6): 17.44 s / 14.06 s, steering-rate rms 1.15 / 1.64
+  (2.90 / 2.02 with the NumPy car's tire numbers).
 - NumPy car: understeers gradually (at 5 m/s it turns about half as sharply as a kinematic model
   predicts). MuJoCo car: goes almost where its wheels point, then pushes wide at the grip limit;
   speeding up or braking uses the same grip as cornering (`car_params["grip_shared"]`).
