@@ -1,4 +1,5 @@
-"""Tests for the stand-in racing environment.
+"""Tests for the racing environment with the NumPy car (pinned: car="numpy"); the MuJoCo car
+(the default) has its own tests in test_mujoco.py.
 
     python sim/tests/test_racing.py      (or: pytest sim/tests)
 """
@@ -76,7 +77,7 @@ def test_point_at_wraps():
 def test_centerline_progress_smooth_and_lap_counts_once():
     """Move the car along the centerline at 4 m/s: progress grows smoothly
     (no jumps, also across the start line) and exactly one lap counts."""
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     tr = env.track
     env.reset()
     v, dt = 4.0, env.dt
@@ -100,7 +101,7 @@ def test_centerline_progress_smooth_and_lap_counts_once():
 
 
 def test_to_action_and_limits():
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     p = env.car_params
     assert np.allclose(env.to_action(p["a_max"], p["delta_max"]), [1, 1])
     assert np.allclose(env.to_action(-p["b_max"], -p["delta_max"]), [-1, -1])
@@ -109,7 +110,7 @@ def test_to_action_and_limits():
 
 
 def test_steering_rate_limit():
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     env.reset(options={"v0": 2.0})
     _, _, _, _, info = env.step([0.0, 1.0])
     assert abs(info["delta"] - 3.2 * 0.05) < 1e-9          # one step at max rate
@@ -119,7 +120,7 @@ def test_steering_rate_limit():
 
 
 def test_left_positive():
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     env.reset(options={"v0": 2.0})
     for _ in range(5):
         _, _, _, _, info = env.step([0.0, 1.0])
@@ -127,7 +128,7 @@ def test_left_positive():
 
 
 def test_brake_stops_no_reverse():
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     env.reset(options={"v0": 5.0})
     for _ in range(40):
         _, _, _, _, info = env.step([-1.0, 0.0])
@@ -147,7 +148,7 @@ def _max_lat_accel(env):
 def test_grip_limit():
     """Sideways acceleration never exceeds the tire limit mu*g (the tires' peak force),
     and random inputs never blow up the integration."""
-    env = RacingEnv(off_track="grass")
+    env = RacingEnv(car="numpy", off_track="grass")
     mu_g = env.car_params["mu"] * 9.81
     env.reset(options={"v0": 2.0})
     for _ in range(400):
@@ -163,7 +164,7 @@ def test_grip_limit():
 
 
 def test_grass_slows_and_counts():
-    env = RacingEnv(off_track="grass")
+    env = RacingEnv(car="numpy", off_track="grass")
     env.reset(options={"e_c0": 1.2, "v0": 6.0})               # start on grass
     for _ in range(40):
         _, _, term, _, info = env.step([1.0, 0.0])
@@ -176,7 +177,7 @@ def test_grass_slows_and_counts():
 
 def test_off_track_uses_car_width():
     """Off track as soon as any part of the car is past the edge."""
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     half_car = 0.5 * env.car_params["width"]
     edge = 0.75 - half_car
     _, info = env.reset(options={"e_c0": edge - 0.02})
@@ -190,14 +191,14 @@ def test_off_track_uses_car_width():
 def test_mu_scale():
     """Less friction -> less grip: hard cornering reaches less sideways acceleration."""
     def max_ay(mu_scale):
-        env = RacingEnv(mu_scale=mu_scale)
+        env = RacingEnv(car="numpy", mu_scale=mu_scale)
         _, info = env.reset(options={"v0": 5.0})
         for _ in range(60):                        # hold 5 m/s, full left steering
             _, _, _, _, info = env.step([np.clip(2.0 * (5.0 - info["vx"]), -1, 1), 1.0])
         return _max_lat_accel(env)
     full, reduced = max_ay(1.0), max_ay(0.7)
     assert reduced < 0.8 * full
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     base = env.car_params["mu"]
     env.reset(options={"mu_scale": 0.7})
     assert abs(env.car_params["mu"] - 0.7 * base) < 1e-12
@@ -225,11 +226,11 @@ def test_a_lat_max_matches_car():
                 best = max(best, car.state[3] * car.state[5])
         a = params.a_lat_max
         assert abs(best - a) < 0.05 * a, (mu_scale, best, a)
-    assert abs(RacingEnv(mu_scale=0.7).car_params["a_lat_max"] - 0.7 * CarParams().a_lat_max) < 1e-9
+    assert abs(RacingEnv(car="numpy", mu_scale=0.7).car_params["a_lat_max"] - 0.7 * CarParams().a_lat_max) < 1e-9
 
 
 def test_info_for_ppo():
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     obs, info = env.reset()
     for k in ("vx", "vy", "yaw_rate", "delta", "e_c", "e_psi", "prev_throttle", "prev_steer",
               "w_left", "w_right", "progress_rate"):
@@ -242,7 +243,7 @@ def test_info_for_ppo():
 
 def test_obs_matches_names():
     """obs[i] is exactly the value env.obs_names[i] names in info (PPO depends on it)."""
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     obs, info = env.reset(options={"random_start": True}, seed=5)
     for _ in range(30):
         obs, _, _, _, info = env.step([0.6, 0.3])
@@ -262,7 +263,7 @@ def test_viewer_headless():
         return
     os.environ["SDL_VIDEODRIVER"] = "dummy"
     from sim.viewer import TopDownView
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     _, info = env.reset()
     view = TopDownView(env.track)
     assert view.draw([{"x": info["x"], "y": info["y"], "psi": info["psi"]},
@@ -271,7 +272,7 @@ def test_viewer_headless():
 
 
 def test_terminate_mode():
-    env = RacingEnv(off_track="terminate")
+    env = RacingEnv(car="numpy", off_track="terminate")
     env.reset(options={"v0": 3.0, "e_psi0": 0.6})
     term = False
     for _ in range(40):
@@ -291,7 +292,7 @@ def _drive(env, info, n):
 
 
 def test_lap_counting_and_log(tmp_path=None):
-    env = RacingEnv(max_laps=1, time_limit=60.0)
+    env = RacingEnv(car="numpy", max_laps=1, time_limit=60.0)
     _, info = env.reset()
     info, term, trunc = _drive(env, info, 2000)
     assert term and env.lap == 1 and len(env.lap_times) == 1
@@ -306,7 +307,7 @@ def test_lap_counting_and_log(tmp_path=None):
 
 
 def test_partial_first_lap_not_counted():
-    env = RacingEnv(time_limit=40.0)
+    env = RacingEnv(car="numpy", time_limit=40.0)
     _, info = env.reset(options={"s0": 80.0, "v0": 2.0})
     info, _, _ = _drive(env, info, 300)                      # crosses the line once
     assert env.lap == 0 and info["progress"] > env.track.length
@@ -315,7 +316,7 @@ def test_partial_first_lap_not_counted():
 def test_first_lap_timed_only_from_start_line():
     """Starting 8 m after the line, the first crossing must not count as a lap (it would
     be a 94 % lap with a too-short time); the next full lap counts with a real time."""
-    env = RacingEnv(max_laps=1, time_limit=80, log=False)
+    env = RacingEnv(car="numpy", max_laps=1, time_limit=80, log=False)
     _, info = env.reset(options={"s0": 8.0, "v0": 3.0})
     info, term, _ = _drive(env, info, 3000)
     assert term and env.lap == 1
@@ -325,7 +326,7 @@ def test_first_lap_timed_only_from_start_line():
 
 
 def test_reset_options_checked_and_ranges():
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     try:
         env.reset(options={"V0": 5.0})                       # typo must not be ignored
     except ValueError:
@@ -345,7 +346,7 @@ def test_reset_options_checked_and_ranges():
 
 
 def test_bad_actions_and_order_rejected():
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     try:
         env.step([0.0, 0.0])                                 # before reset
     except RuntimeError:
@@ -363,7 +364,7 @@ def test_bad_actions_and_order_rejected():
 
 
 def test_random_start_seeded():
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     o1, _ = env.reset(seed=3, options={"random_start": True})
     o2, _ = env.reset(seed=3, options={"random_start": True})
     assert np.array_equal(o1, o2)
@@ -379,17 +380,17 @@ def test_gymnasium_api():
         return
     import warnings
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")   # the render check opens a window
-    env = RacingEnv(off_track="terminate", time_limit=30)
+    env = RacingEnv(car="numpy", off_track="terminate", time_limit=30)
     assert isinstance(env, gym.Env)
     # Made through gym.make, all checks run (render modes too) with zero warnings
     # (Pavan's plan); unrelated warnings, e.g. deprecation notices in other Gymnasium
     # versions, are ignored
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        check_env(gym.make("Racing-v0", off_track="terminate", time_limit=30).unwrapped)
+        check_env(gym.make("Racing-v0", car="numpy", off_track="terminate", time_limit=30).unwrapped)
     ours = [str(w.message) for w in caught if "WARN" in str(w.message)]
     assert not ours, ours
-    venv = gym.vector.SyncVectorEnv([lambda: RacingEnv(off_track="terminate", time_limit=5,
+    venv = gym.vector.SyncVectorEnv([lambda: RacingEnv(car="numpy", off_track="terminate", time_limit=5,
                                                        log=False)] * 2)
     obs, _ = venv.reset(seed=0)
     for _ in range(120):                      # crosses an auto-reset
@@ -426,7 +427,7 @@ def test_render_modes():
         print("  (pygame not installed - skipped)")
         return
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
-    env = RacingEnv(render_mode="rgb_array")
+    env = RacingEnv(car="numpy", render_mode="rgb_array")
     env.reset(seed=0)
     first = env.render()
     assert first.shape == (640, 960, 3) and first.dtype == np.uint8
@@ -434,15 +435,15 @@ def test_render_modes():
         env.step([1.0, 0.0])
     assert not np.array_equal(first, env.render())
     env.close()
-    env = RacingEnv(render_mode="human")
+    env = RacingEnv(car="numpy", render_mode="human")
     env.reset()
     env.step([0.5, 0.0])                       # draws itself each step
     env.close()
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     env.reset()
     assert env.render() is None
     try:
-        RacingEnv(render_mode="video")
+        RacingEnv(car="numpy", render_mode="video")
     except ValueError:
         pass
     else:
@@ -460,7 +461,7 @@ def test_record_episode_video(tmp_path=None):
     from sim.video import record_episode
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     path = os.path.join(str(tmp_path or os.path.dirname(__file__)), "_video_test.mp4")
-    env = RacingEnv(render_mode="rgb_array")
+    env = RacingEnv(car="numpy", render_mode="rgb_array")
     record_episode(env, lambda obs, info: [1.0, 0.0], path, max_steps=30)
     reader = imageio.get_reader(path)
     assert reader.count_frames() == 31
@@ -505,7 +506,7 @@ def test_casadi_car_matches_simulator():
         nxt[2] = (nxt[2] + np.pi) % (2 * np.pi) - np.pi
         assert np.allclose(nxt, car.state[:6], atol=1e-9)
     # takes env.car_params (incl. mu_scale) and gives finite gradients for the optimizer
-    env = RacingEnv(mu_scale=0.7)
+    env = RacingEnv(car="numpy", mu_scale=0.7)
     _, info = env.reset(options={"v0": 4.0})
     x, u = ca.SX.sym("x", 6), ca.SX.sym("u", 2)
     fe = dynamic_model(env.car_params)
@@ -518,7 +519,7 @@ def test_keyboard_teleop():
     positive; the car still applies its own steering-rate limit; the assist only ever asks
     for less steering."""
     from sim.teleop import KeyboardTeleop
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     tele = KeyboardTeleop(env.car_params, throttle_ramp_time=0.3)
     thr = [tele.action(up=True)[0] for _ in range(8)]
     assert thr[0] < thr[1] < thr[5] == 1.0                    # ramps to full in 0.3 s
@@ -570,7 +571,7 @@ def test_understeer_gradient_matches_car():
     steady cornering within 5 %, also with reduced friction."""
     from sim.car_numpy import CarParams, NumpyCar
     for mu_scale in (1.0, 0.7):
-        env = RacingEnv(mu_scale=mu_scale)
+        env = RacingEnv(car="numpy", mu_scale=mu_scale)
         K = env.car_params["understeer_gradient"]
         p = CarParams()
         p.mu *= mu_scale
@@ -607,7 +608,7 @@ def test_braking_assist():
     """With gas held, the braking assist brakes before a tight corner when the car is too
     fast, lets the gas through when it isn't, and never asks for more gas than the human."""
     from sim.teleop import KeyboardTeleop
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     tr = env.track
     s = np.arange(0.0, tr.length, 0.1)
     k = np.abs([tr.curvature(v) for v in s])
@@ -644,7 +645,7 @@ def test_viewer_close_up_follows_car():
         return
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     from sim.viewer import TopDownView
-    env = RacingEnv()
+    env = RacingEnv(car="numpy")
     _, info = env.reset(options={"s0": 40.0})
     view = TopDownView(env.track, window=(400, 300), zoom=3.0, headless=True)
     car = {"x": info["x"], "y": info["y"], "psi": info["psi"], "color": (255, 0, 0)}
@@ -662,7 +663,7 @@ def test_viewer_close_up_follows_car():
 def test_lap_timer():
     """info['lap_timer'] counts the current lap and restarts at the line; NaN until a lap
     is being timed after a mid-track start."""
-    env = RacingEnv(max_laps=1, time_limit=60, log=False)
+    env = RacingEnv(car="numpy", max_laps=1, time_limit=60, log=False)
     _, info = env.reset()
     assert info["lap_timer"] == 0.0
     info, _, _ = _drive(env, info, 3000)
@@ -676,7 +677,7 @@ def test_keyboard_attempt_log(tmp_path=None):
     the human's assist settings at every step and per lap (needed to report results)."""
     from sim.examples.drive_keyboard import save_attempt
     folder = str(tmp_path or os.path.dirname(__file__))
-    env = RacingEnv(max_laps=1, time_limit=60)
+    env = RacingEnv(car="numpy", max_laps=1, time_limit=60)
     _, info = env.reset()
     info, _, _ = _drive(env, info, 3000)
     rows = env.steps + 1
@@ -702,11 +703,11 @@ def test_car_params_override():
     from sim.car_numpy import CarParams
     given = CarParams()
     given.a_max = 4.0
-    env = RacingEnv(car_params=given, mu_scale=0.5)
+    env = RacingEnv(car="numpy", car_params=given, mu_scale=0.5)
     assert env.car_params["a_max"] == 4.0 and given.mu == 0.9          # copied, not changed
-    assert RacingEnv(car_params=env.car_params).car_params["a_max"] == 4.0   # dict works too
+    assert RacingEnv(car="numpy", car_params=env.car_params).car_params["a_max"] == 4.0   # dict works too
     try:
-        RacingEnv(car_params={"a_maxx": 3.0})
+        RacingEnv(car="numpy", car_params={"a_maxx": 3.0})
     except ValueError:
         pass
     else:
@@ -723,8 +724,15 @@ def test_car_params_override():
 
 
 def test_car_choice():
-    """car= picks the car (the MuJoCo car has its own tests in test_mujoco.py); an unknown
+    """car= picks the car; the default is the MuJoCo car (when MuJoCo is installed); an unknown
     car is refused."""
+    try:
+        import mujoco  # noqa: F401
+    except ImportError:
+        pass
+    else:
+        assert type(RacingEnv()._car).__name__ == "MujocoCar"
+        assert type(RacingEnv(car="numpy")._car).__name__ == "NumpyCar"
     try:
         RacingEnv(car="lego")
     except ValueError:

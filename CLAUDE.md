@@ -60,7 +60,7 @@ MuJoCo (final physics engine) · CasADi + IPOPT (MPCC) · Stable-Baselines3 (PPO
 
 ### 5.1 Code interface (names are proposals the team accepted)
 ```python
-env = RacingEnv(car="numpy")   # or car="mujoco" – one word switches the car
+env = RacingEnv()              # the MuJoCo car (default since Nov 30); car="numpy" – the NumPy car
 obs, info = env.reset(seed=None, options=None)
 obs, reward, terminated, truncated, info = env.step(action)   # action = [throttle, steering], each in [-1, 1]
 action = env.to_action(accel, steer)                          # converter: m/s^2 and rad -> [-1, 1]
@@ -189,8 +189,9 @@ directly. `reward` is for PPO; Pavan owns its design.
   `sim.car_casadi.dynamic_model(env.car_params)` is a fitted model of it, not exact (8.7 cm /
   3.7° off after 0.4 s; NumPy car's tire numbers: 17.8 cm / 4.9°). Known limitation: a sliding
   front tire bounces ≤ 1.5 mm at ~90 Hz (MuJoCo soft contacts). ~3× slower to step than the
-  NumPy car. `mujoco==4.0.1` pinned. The default stays `car="numpy"`: switching the final
-  results to the MuJoCo car is a team decision (proposed with the PR).
+  NumPy car. `mujoco==4.0.1` pinned. **Default car of the environment = MuJoCo** (PR #10):
+  `RacingEnv()` uses it, `car="numpy"` gives the NumPy car. Teammates' scripts that name the car
+  keep `numpy` until each owner switches them (see change log).
 - The NumPy car stays available and unchanged (fallback, and the "nominal model" for
   model-mismatch experiments).
 - Everyone uses only these car values, so all controllers race the same car.
@@ -350,9 +351,10 @@ identification by least squares (fitting the bicycle model) and the model-mismat
 | Nov 22 | Human steering assist ON by default (makes on/off-key driving much easier); report it as part of the human setup | Nathaly (game), results | Yes (PR #2 notes) |
 | Nov 22 | Human braking assist (on by default; B toggles): too fast for a corner within 8 m -> less gas or brake. Steering assist strength adjustable ([ / ], default x1.4). Both reported as human setup | Nathaly (game: pass `track=env.track`), results | Yes (PR #2 notes) |
 | Nov 22 | Human logs (`drive_keyboard.py --log`) record the assist settings at every step and per lap (`assists` column), so results can state exactly which assists the human used | Nathaly (results) | Yes (PR #2 notes) |
-| Nov 30 | MuJoCo car added: `RacingEnv(car="mujoco")` (`sim/car_mujoco.py`, tests `sim/tests/test_mujoco.py`). Same commands/limits; measured car_params (a_lat_max 0.99·mu·g, understeer_gradient 0.0005·0.9/mu, fitted tire numbers B_f 10, C_f 0.9790, B_r 10, C_r 1.8506). Default car unchanged (`numpy`); switching results to MuJoCo proposed to the team | Everyone (MPCC retune / PPO retrain / eval re-run if adopted) | No – message drafted |
+| Nov 30 | MuJoCo car added: `RacingEnv(car="mujoco")` (`sim/car_mujoco.py`, tests `sim/tests/test_mujoco.py`). Same commands/limits; measured car_params (a_lat_max 0.99·mu·g, understeer_gradient 0.0005·0.9/mu, fitted tire numbers B_f 10, C_f 0.9790, B_r 10, C_r 1.8506). Default car: see the row "Default car of the environment is the MuJoCo car" below | Everyone (MPCC retune / PPO retrain / eval re-run if adopted) | No – message drafted |
 | Nov 30 | `car_params["grip_shared"]` (new, both cars): MuJoCo car True (speeding up / braking uses cornering grip, total ≤ ~a_lat_max), NumPy car False | Nathaly (speed profiles), Berinay | No – message drafted |
 | Nov 30 | `RacingEnv(car_params=...)` accepts CarParams / MujocoCarParams / dict and converts to the chosen car (was: crash for the MuJoCo car); misspelled names raise | Anyone overriding car values (eval tools) | No – message drafted |
 | Nov 30 | `mujoco==4.0.1` added to `requirements.txt` and CI (CI runs `sim/tests/test_mujoco.py`); only needed for `car="mujoco"` | Anyone using the MuJoCo car; everyone's PRs run its tests | No – message drafted |
 | Nov 30 | New tools: `python -m sim.measure_car` (handling numbers of either car), `python -m sim.fit_model` (bicycle-model fit to the MuJoCo car); `sim.car_casadi` docstring states which car it matches exactly | Berinay (model), report | No – message drafted |
 | Nov 30 | `pyproject.toml` installs every package under `sim/`, `controllers/`, `eval/`, `game/` (PR #11; `import eval` failed outside the repo root); no `__init__.py` added to anyone's folder | Anyone importing `eval` from other folders (`pip install -e .` once) | No – message drafted |
+| Nov 30 | **Default car of the environment is the MuJoCo car**: `RacingEnv()` / `gym.make("Racing-v0")` use `car="mujoco"`; `car="numpy"` still gives the NumPy car (unchanged, fallback). Teammates' scripts that name the car keep `numpy` until each owner switches them: `eval/evaluate.py --car` and `eval/drivers.py` (Nathaly); `controllers/ppo/train.py` / `evaluate.py --car` and `make_env` (Pavan); `controllers/mpc/run_racing_env.py`, `run_dynamic_mpcc.py`, `benchmark_mpcc.py`, `benchmark_high_speed.py` (Berinay). Scripts that don't name a car use the MuJoCo car now (Pure Pursuit `run.py`, `tune.py`). Tests that check NumPy-car results pinned to `car="numpy"`: `sim/tests/test_racing.py` and Pure Pursuit's clean-laps test (one line) | Everyone (`mujoco` must be installed; each owner switches their scripts when ready, e.g. PPO after retraining) | No – message drafted |

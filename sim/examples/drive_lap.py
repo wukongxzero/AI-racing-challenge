@@ -6,7 +6,7 @@ plus env.car_params for the wheelbase.
 
     python sim/examples/drive_lap.py                    # 1 lap, training track, Pygame view
     python sim/examples/drive_lap.py --laps 3 --track hidden
-    python sim/examples/drive_lap.py --car mujoco       # the MuJoCo car
+    python sim/examples/drive_lap.py --car numpy        # the NumPy car
     python sim/examples/drive_lap.py --no-view --plot   # headless, save a matplotlib plot
     python sim/examples/drive_lap.py --video lap.mp4    # record the lap as a video
 """
@@ -50,7 +50,7 @@ def controller(env, info, a_lat=6.0, v_cap=7.0, lookahead_time=0.35):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--track", default="training")
-    ap.add_argument("--car", default="numpy", choices=["numpy", "mujoco"])
+    ap.add_argument("--car", default="mujoco", choices=["mujoco", "numpy"])
     ap.add_argument("--laps", type=int, default=1)
     ap.add_argument("--no-view", action="store_true", help="no Pygame window (runs as fast as possible)")
     ap.add_argument("--plot", action="store_true", help="save a matplotlib plot of the driven line")

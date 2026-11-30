@@ -1,6 +1,6 @@
 """RacingEnv - Gymnasium-style racing environment (agreed team interface).
 
-    env = RacingEnv(car="numpy")
+    env = RacingEnv()                 # the MuJoCo car (default); RacingEnv(car="numpy") = NumPy car
     obs, info = env.reset(seed=None, options=None)
     obs, reward, terminated, truncated, info = env.step(action)  # [throttle, steering] in [-1, 1]
     action = env.to_action(accel, steer)                         # m/s^2, rad -> [-1, 1]
@@ -66,8 +66,9 @@ class RacingEnv(_Base):
     """Racing environment.
 
     Args:
-        car:            "numpy" (dynamic bicycle model) or "mujoco" (real-wheel MuJoCo car);
-                        same interface, each with its own measured env.car_params.
+        car:            "mujoco" (default: real-wheel MuJoCo car, needs `pip install mujoco`) or
+                        "numpy" (dynamic bicycle model); same interface, each with its own
+                        measured env.car_params.
         track:          "training", "hidden", or a path to a track CSV.
         off_track:      "grass"     - car slows on grass and keeps going (races);
                         "terminate" - episode ends when the car leaves the road.
@@ -90,7 +91,7 @@ class RacingEnv(_Base):
     # 20 fps = one picture per 50 ms step, so recorded videos play in real time
     metadata = {"render_modes": ["human", "rgb_array"], "render_fps": 20}
 
-    def __init__(self, car="numpy", track="training", off_track="grass", max_laps=None,
+    def __init__(self, car="mujoco", track="training", off_track="grass", max_laps=None,
                  time_limit=None, lookahead=(0.5, 1.0, 1.5, 2.0, 2.5, 3.0), mu_scale=1.0,
                  reward_fn=None, off_track_penalty=1.0, car_params=None, log=True,
                  render_mode=None):

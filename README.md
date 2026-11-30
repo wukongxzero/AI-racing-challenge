@@ -54,7 +54,7 @@ Every controller drives through the same `RacingEnv`
 
 ```python
 from sim import RacingEnv
-env = RacingEnv(car="numpy", track="training")   # car="mujoco": the MuJoCo car; or gymnasium.make("Racing-v0", ...)
+env = RacingEnv(track="training")   # the MuJoCo car (default); car="numpy": the NumPy car; or gymnasium.make("Racing-v0", ...)
 obs, info = env.reset()
 obs, reward, terminated, truncated, info = env.step([throttle, steering])
 ```

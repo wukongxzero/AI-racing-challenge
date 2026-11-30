@@ -1,8 +1,8 @@
 # Racing environment (`sim/`)
 
 The shared environment every controller drives: the car, the track code and a Gymnasium env with
-the agreed interface. Two cars behind the same interface: `car="numpy"` (dynamic bicycle model)
-and `car="mujoco"` (real-wheel MuJoCo car); see [Cars](#cars-envcar_params).
+the agreed interface. Two cars behind the same interface: `car="mujoco"` (real-wheel MuJoCo car,
+the default) and `car="numpy"` (dynamic bicycle model); see [Cars](#cars-envcar_params).
 Owner: Cristhian. Setup: see the main README.
 
 ## Quick start
@@ -10,7 +10,8 @@ Owner: Cristhian. Setup: see the main README.
 ```python
 from sim import RacingEnv
 
-env = RacingEnv(car="numpy", track="training", off_track="grass", max_laps=3, time_limit=120)
+env = RacingEnv(track="training", off_track="grass", max_laps=3, time_limit=120)   # MuJoCo car
+# RacingEnv(car="numpy", ...) = the NumPy car
 obs, info = env.reset(seed=None, options=None)
 obs, reward, terminated, truncated, info = env.step(action)   # [throttle, steering] in [-1, 1]
 action = env.to_action(accel, steer)                          # m/s^2, rad -> [-1, 1]
@@ -22,7 +23,7 @@ x_c, y_c = track.point_at(s)                                  # wraps around the
 
 Try it: `python sim/examples/drive_lap.py` (demo lap) · `python sim/examples/drive_keyboard.py`
 (drive it yourself) · `python sim/tests/test_racing.py` and `sim/tests/test_mujoco.py` (tests).
-`--car mujoco` picks the MuJoCo car; options: `--help`.
+The scripts use the MuJoCo car; `--car numpy` picks the NumPy car; options: `--help`.
 
 ## Start here by role
 
@@ -84,7 +85,8 @@ What the environment provides for each part.
   car. The human driver uses `sim.teleop` (see [Keyboard teleop](#keyboard-teleop)).
 
 ## What the env offers
-- `car`: `"numpy"` or `"mujoco"`. `track`: `"training"`, `"hidden"` or a CSV path.
+- `car`: `"mujoco"` (default; needs `mujoco`, in `requirements.txt`) or `"numpy"`. `track`:
+  `"training"`, `"hidden"` or a CSV path.
 - `car_params`: car values to override (a `CarParams` or a dict like `env.car_params`; converted to
   the chosen car; misspelled names raise an error). `env.car_params["mu"]` includes `mu_scale`.
 - `off_track`: `"grass"` (less grip and extra drag, keeps going, events counted) or `"terminate"`.
