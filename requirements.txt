@@ -7,3 +7,4 @@ stable-baselines3
 casadi
 tensorboard
 imageio[ffmpeg]
+mujoco==4.0.1          # pinned: the MuJoCo car's measured values (sim/measure_car.py) are for this version

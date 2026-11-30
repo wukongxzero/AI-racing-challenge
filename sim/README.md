@@ -1,15 +1,51 @@
 # Racing environment (`sim/`)
 
 The shared environment every controller drives: the car, the track code and a Gymnasium env with
-the agreed interface. Now `car="numpy"`; the MuJoCo car later plugs in behind the same interface.
+the agreed interface. Two cars behind the same interface: `car="mujoco"` (real-wheel MuJoCo car,
+the default) and `car="numpy"` (dynamic bicycle model); see [Cars](#cars-envcar_params).
 Owner: Cristhian. Setup: see the main README.
+
+## Start here by role
+
+**New (Nov 30):** the default car is the MuJoCo car (`RacingEnv()`); `car="numpy"` gives the NumPy
+car, unchanged. Scripts that name `car="numpy"` keep it until their owner switches them. Needs
+`pip install -r requirements.txt` (adds `mujoco`).
+
+**PPO (Pavan)**
+- `train.py` / `evaluate.py --car mujoco` and `make_env(car="mujoco")`: training runs and learns to
+  lap with your default settings (checked). Existing trained models are NumPy-car models.
+- The MuJoCo car is ~3× slower to simulate: 8 processes ≈ 2,400 steps/s (NumPy car 7,900).
+- `info`, `obs`, rewards, reset options and off-track modes are the same on both cars.
+
+**MPCC (Berinay)**
+- On the MuJoCo car, `dynamic_model(env.car_params)` is a bicycle model *fitted* to it, not exact:
+  ~9 cm / 4° off 0.4 s ahead (half the error of the NumPy car's tire numbers).
+- Its tire stiffness is capped (B ≤ 10) so the RACE preset solves within 35 ms. With more sub-steps
+  or time per solve a stiffer fit predicts better: `python -m sim.fit_model` refits (`STIFFNESS_CAP`).
+- What the model leaves out: speeding up or braking uses cornering grip (`car_params["grip_shared"]`),
+  and the car goes where its wheels point until the grip limit, then pushes wide.
+- RACE, ROBUST and the MPCC in `eval/evaluate.py` lap the MuJoCo car cleanly (checked).
+- Unchanged: steering ≤ 0.42 rad and 3.2 rad/s, current wheel angle `info["delta"]`; positions at
+  the centre of mass; `e_c` positive to the left.
+
+**Pure Pursuit, game and evaluation (Nathaly)**
+- MuJoCo car `car_params`: `a_lat_max` ≈ 8.7 m/s², `understeer_gradient` ≈ 0.0005 (almost none),
+  `grip_shared` = True (speeding up or braking uses cornering grip; total ≈ `a_lat_max`). Pure
+  Pursuit leaves the road on the hidden track: corner exits at full throttle exceed the shared grip.
+- `eval/evaluate.py --car mujoco` works (also `--controllers-assume-mu`). `run.py` / `tune.py` don't
+  name a car, so they use the MuJoCo car. Your clean-laps test is pinned to `car="numpy"`.
+- Game: the viewer draws several cars; human input via `KeyboardTeleop(env.car_params,
+  track=env.track)`, assists on by default (the MuJoCo car drives well with the braking assist).
+- Logs: `env.lap_log` (lap time, off-track count, `clean`), `info["lap_timer"]`, `env.get_log()` /
+  `save_log()`.
 
 ## Quick start
 
 ```python
 from sim import RacingEnv
 
-env = RacingEnv(car="numpy", track="training", off_track="grass", max_laps=3, time_limit=120)
+env = RacingEnv(track="training", off_track="grass", max_laps=3, time_limit=120)   # MuJoCo car
+# RacingEnv(car="numpy", ...) = the NumPy car
 obs, info = env.reset(seed=None, options=None)
 obs, reward, terminated, truncated, info = env.step(action)   # [throttle, steering] in [-1, 1]
 action = env.to_action(accel, steer)                          # m/s^2, rad -> [-1, 1]
@@ -20,53 +56,14 @@ x_c, y_c = track.point_at(s)                                  # wraps around the
 ```
 
 Try it: `python sim/examples/drive_lap.py` (demo lap) · `python sim/examples/drive_keyboard.py`
-(drive it yourself) · `python sim/tests/test_racing.py` (tests). Options: `--help`.
-
-## Start here by role
-
-What the environment provides for each part.
-
-**PPO (Pavan)**
-- Also available as `gymnasium.make("Racing-v0", ...)` with the same arguments; created that way,
-  Gymnasium's `check_env` passes every check with zero warnings. `time_limit=50` = 1000 steps.
-- All 15 inputs of the PPO plan are in `info` by name (see [Observation and info](#observation-and-info)).
-  The env's own `obs` vector is ordered as `env.obs_names`.
-- Off track ends the episode in `off_track="terminate"` mode; `e_psi` is the heading error and
-  `progress_rate` the speed along the track (m/s, negative = going backwards).
-- `reset()` options accept `(low, high)` ranges, drawn at every reset and reproducible with `seed`.
-- Speed: about 3,500 steps/s per env with `log=False`; 8 envs in parallel processes run at about
-  6,300 steps/s in total on one laptop.
-- Videos: `render_mode="rgb_array"` + `sim.video.record_episode(env, act, "lap.mp4")`. Gymnasium's
-  `RecordVideo` needs `moviepy`, which can't be installed on Python 3.15.
-
-**MPCC (Berinay)**
-- Track as CasADi B-splines: `env.track.casadi_centerline()` → x(s), y(s), theta(s), kappa(s), over
-  s ∈ [−5, L+20] m.
-- The car's own equations in CasADi, tested identical to the simulator (`sim/car_casadi.py`):
-  ```python
-  from sim.car_casadi import dynamic_model, kinematic_model, discretize, state_from_info
-  f = dynamic_model(env.car_params)   # xdot = f(x, u); x = [X, Y, psi, vx, vy, r], u = [a, delta]
-  F = discretize(f, dt=0.05)          # one 50 ms step, RK4 like the simulator
-  ```
-- The car understeers: at 5 m/s it turns about half as sharply as a kinematic model predicts.
-- The simulator limits steering to 3.2 rad/s and 0.42 rad; the current wheel angle is `info["delta"]`.
-  Positions are at the centre of mass, not the rear axle.
-- Our `e_c` is positive to the left; the common MPCC contouring formula has the opposite sign.
-- IPOPT solved a simple tracking MPC with `dynamic_model` in ~18 ms (1 s horizon) / ~33 ms (2 s)
-  warm-started on one laptop; the control period is 50 ms.
-
-**Pure Pursuit, game and evaluation (Nathaly)**
-- Centerline point at any progress: `env.track.point_at(s)`; wheelbase etc. in `env.car_params`.
-- `env.car_params["a_lat_max"]` is the sideways grip the car actually reaches (≈ 7.9 m/s²); μ·g is
-  about 12 % higher. The car understeers (see [Car](#car-envcar_params)).
-- `env.lap_log`: lap time, off-track count and `clean` per lap; every recorded lap is a full lap.
-  Corner cuts across the grass are slower but can gain a little time. `info["lap_timer"]` is the
-  time in the current lap. Per-step logs: `env.get_log()` / `env.save_log(path)`.
-- The viewer (`sim/viewer.py`) draws several cars at once, whole track or a close-up that follows a
-  car. The human driver uses `sim.teleop` (see [Keyboard teleop](#keyboard-teleop)).
+(drive it yourself) · `python sim/tests/test_racing.py` and `sim/tests/test_mujoco.py` (tests).
+The scripts use the MuJoCo car; `--car numpy` picks the NumPy car; options: `--help`.
 
 ## What the env offers
-- `car`: `"numpy"` now, `"mujoco"` later. `track`: `"training"`, `"hidden"` or a CSV path.
+- `car`: `"mujoco"` (default; needs `mujoco`, in `requirements.txt`) or `"numpy"`. `track`:
+  `"training"`, `"hidden"` or a CSV path.
+- `car_params`: car values to override (a `CarParams` or a dict like `env.car_params`; converted to
+  the chosen car; misspelled names raise an error). `env.car_params["mu"]` includes `mu_scale`.
 - `off_track`: `"grass"` (less grip and extra drag, keeps going, events counted) or `"terminate"`.
   Off track = any part of the car past the road edge (|e_c| > half road width − half car width).
 - `max_laps` → `terminated`; `time_limit` (s) → `truncated`.
@@ -76,6 +73,13 @@ What the environment provides for each part.
 - Default reward = metres of progress this step − `off_track_penalty` while off track;
   `reward_fn=lambda info: ...` replaces it.
 - `render_mode`: `None` (default, fastest), `"rgb_array"` (960×640 picture) or `"human"` (window).
+- Also `gymnasium.make("Racing-v0", ...)` with the same arguments (`check_env` passes with zero
+  warnings); `time_limit=50` = 1000 steps.
+- Videos: `render_mode="rgb_array"` + `sim.video.record_episode(env, act, "lap.mp4")` (Gymnasium's
+  `RecordVideo` needs `moviepy`, which can't be installed on Python 3.15).
+- Track for MPCC: `env.track.casadi_centerline()` → CasADi B-splines x(s), y(s), theta(s),
+  kappa(s) over s ∈ [−5, L+20] m; the car as CasADi equations: `sim/car_casadi.py`
+  (`dynamic_model`, `kinematic_model`, `discretize`, `state_from_info`).
 - Each step is one 50 ms command; the sim waits for the controller.
 
 ## Observation and info
@@ -91,15 +95,30 @@ What the environment provides for each part.
 A lap counts when the car crosses the start line after covering the whole track (time interpolated
 within the 50 ms step); reversing over the line doesn't count. Only a start on the line times lap 1.
 
-## Car (`env.car_params`)
-The team's planned dynamic bicycle model (equations at the top of `sim/car_numpy.py`), F1TENTH size
-(3.74 kg, wheelbase 0.33 m, width 0.31 m), Pacejka tires with μ = 0.9.
-- Grip: `a_lat_max` ≈ 7.9 m/s². Understeer: `understeer_gradient` K ≈ 0.010 rad per m/s² (a circle
-  of radius R at speed v needs δ = L/R + K·v²/R).
-- Steering 0.42 rad max, 3.2 rad/s. **Provisional:** accel 5 m/s², brake 8 m/s², top speed 8 m/s.
-- Tire shape: Liniger et al. (2015); the numbers are in the authors' code
-  (github.com/alexliniger/MPCC), scaled to this car's weight. Similar handling to ETH ForzaETH's
-  measured F1TENTH tires.
+## Cars (`env.car_params`)
+Both: F1TENTH size (3.74 kg, wheelbase 0.33 m, width 0.31 m), all-wheel drive, μ = 0.9, steering
+0.42 rad max / 3.2 rad/s, accel 5 m/s², brake 8 m/s², top speed 8 m/s (speed values provisional),
+no air drag. `env.car_params` gives each car's own values:
+
+| | NumPy car (`car="numpy"`) | MuJoCo car (`car="mujoco"`) |
+|---|---|---|
+| What it is | The team's dynamic bicycle model with Pacejka tires (`sim/car_numpy.py`) | A car body on four sprung wheels that touch the floor; grip from MuJoCo's contacts (`sim/car_mujoco.py`) |
+| Grip `a_lat_max` | ≈ 7.9 m/s² (0.89·μ·g) | ≈ 8.7 m/s² (0.99·μ·g) |
+| Understeer `understeer_gradient` (rad per m/s²) | ≈ 0.010: understeers gradually | 0.0005·0.9/μ: almost none until the grip limit, then pushes wide |
+| `grip_shared` (speeding up / braking uses cornering grip) | `False`: total acceleration in a corner reached 1.25·`a_lat_max` | `True`: total acceleration ≤ about `a_lat_max` (measured ≤ 1.01×) |
+| Tire numbers `B_f, C_f, B_r, C_r` | Liniger et al. (2015), used by the simulator | Fitted to the car (`sim/fit_model.py`), for `sim.car_casadi`; the car itself doesn't use them |
+| Weight shift, suspension | No | Yes (springs 5 Hz) |
+| Braking | Exactly b_max | b_max split by axle load, with ABS (full braking at low μ = μ·g, wheels keep turning) |
+
+Where the numbers come from:
+- `python -m sim.measure_car --car mujoco`: launch, braking, grip and understeer from 70 steady
+  circles at held speed (it reproduces the NumPy car's formula values).
+- `python -m sim.fit_model`: least-squares fit of the bicycle model to logged MuJoCo drives.
+- `sim/tests/test_mujoco.py` checks them. The MuJoCo car's results don't change with a smaller
+  physics step (2 ms → 1 ms), MuJoCo's contact settings, or suspension stiffness 3-8 Hz.
+- `requirements.txt` pins `mujoco==4.0.1`: the measured values are for that version.
+- NumPy car's tire shape: Liniger et al. (2015); the numbers are in the authors' code
+  (github.com/alexliniger/MPCC), scaled to this car's weight.
 
 ## Keyboard teleop
 `python sim/examples/drive_keyboard.py`: arrow keys drive; Z = close-up / whole track, A / B =
@@ -113,12 +132,24 @@ assist (on) caps steering at speed to what the tires can grip (strength ×1.4); 
 cuts the gas or brakes when the car is too fast for a corner within 8 m. All of these only make
 the human's input gentler.
 
-## Adding a new car (MuJoCo)
+## Adding a new car
 `sim/car_interface.py` lists what a car must provide (`p`, `reset`, `step`, `state`); one line in
-`make_car()` adds it. Its values become `env.car_params`.
+`make_car()` and `default_params()` adds it. Its values become `env.car_params`.
 
 ## Known simplifications
-For the report: no load transfer between axles, no longitudinal tire slip, braking doesn't reduce
-cornering grip, no air drag (top speed is a hard limit), tire shape from a 1:43 RC car scaled to the
-F1TENTH car, provisional speed limits. Off track uses the car's width only; when the car slides at a
-large angle its corners can be up to ~10 cm further out (no difference in normal driving).
+For the report.
+- Both cars: no air drag (top speed is a hard limit), provisional speed limits. Off track uses the
+  car's width only; when the car slides at a large angle its corners can be up to ~10 cm further out.
+- NumPy car: no load transfer between axles, no longitudinal tire slip, braking / accelerating
+  doesn't reduce cornering grip, tire shape from a 1:43 RC car scaled to the F1TENTH car.
+- MuJoCo car:
+  - Tires grip almost rigidly (about 1-2° of sideways slide) until the grip limit, then let go;
+    real tires slide gradually more.
+  - A sliding front tire bounces off the floor by up to ~1.5 mm at ~90 Hz, a property of MuJoCo's
+    soft contacts ("the only way to initiate slip is to generate some motion in the normal
+    direction", MuJoCo docs); average grip is right, < 1.5 % effect on what a controller sees at 20 Hz.
+  - In circles tighter than any track corner (R < 2 m) its wide tires scrub (more steering needed).
+  - Grass drag acts against the car's motion in every direction (NumPy car: forward speed only).
+  - Each wheel's motor stops at top speed, so wheels spinning on grass never exceed 8 m/s at the rim.
+  - Brake balance is set for full braking.
+  - At low grip it can't reach a_max (e.g. 4.4 m/s² at mu_scale 0.5): the tires can't transmit more.
