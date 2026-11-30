@@ -12,8 +12,11 @@ What it measures (the values env.car_params reports, so they can be checked):
     within 2 %, ripple < 10 %, speed within 0.2 m/s of the target); a_lat_max = the largest
     settled a_y. Holding speed in a circle needs some throttle
     (the tires drag), so this is the grip available while cornering at constant speed.
-  * understeer K: on the same settled circles below half the grip, the steering needed
-    vs the geometric angle: delta - L/R = K * a_y (least-squares slope through the origin).
+  * understeer K: on the settled circles below half the grip and no tighter than the
+    tracks' tightest corner (R >= 2.5 m), the steering the car needs beyond the geometric
+    (no-slip) angle: delta - atan(L / sqrt(R^2 - lr^2)) = K * a_y (least-squares slope
+    through the origin; R = radius of the centre of mass's circle). Tighter circles than
+    any corner on the tracks are left out: there the MuJoCo car's wide tires scrub.
 """
 from __future__ import annotations
 
@@ -25,7 +28,8 @@ import numpy as np
 from .car_interface import default_params, make_car
 from .car_numpy import G
 
-SPEEDS = (2.0, 3.0, 4.0, 5.0, 6.0, 7.0)
+SPEEDS = (2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
+MIN_RADIUS = 2.5    # m, the tightest corner allowed on our tracks
 STEERS = (0.02, 0.04, 0.06, 0.08, 0.10, 0.13, 0.16, 0.20, 0.25, 0.30)
 
 
@@ -58,7 +62,7 @@ def steady_circle(kind, mu_scale, v, steer, seconds=5.0, average=1.5):
 
 def measure(kind="mujoco", mu_scale=1.0, verbose=True):
     car, p = _car(kind, mu_scale)
-    L = p.wheelbase
+    L, lr = p.wheelbase, p.lr
     out = {}
     car.reset(0.0, 0.0, 0.0)
     for _ in range(round(1.0 / p.dt)):
@@ -72,9 +76,10 @@ def measure(kind="mujoco", mu_scale=1.0, verbose=True):
     circles = [steady_circle(kind, mu_scale, v, d) for v in SPEEDS for d in STEERS]
     settled = [c for c in circles if c["settled"]]
     a_lat = max(c["a_y"] for c in settled)
-    lin = [c for c in settled if 0.5 < c["a_y"] < 0.5 * a_lat]
+    lin = [c for c in settled if 0.5 < c["a_y"] < 0.5 * a_lat and c["R"] >= MIN_RADIUS]
     x = np.array([c["a_y"] for c in lin])
-    y = np.array([c["delta"] - L / c["R"] for c in lin])  # steering beyond the geometric angle
+    y = np.array([c["delta"] - math.atan(L / math.sqrt(c["R"] ** 2 - lr ** 2))   # beyond the
+                  for c in lin])                                                 # geometric angle
     K = float(x @ y / (x @ x))
     out.update(a_lat_max=a_lat, a_lat_over_mu_g=a_lat / (p.mu * G), understeer_K=K,
                K_fit_rms=float(np.sqrt(np.mean((y - K * x) ** 2))), n_settled=len(settled),

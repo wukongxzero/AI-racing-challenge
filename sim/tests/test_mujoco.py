@@ -150,18 +150,21 @@ def test_a_lat_max_matches_car():
 
 
 def test_understeer_gradient_matches_car():
-    """car_params['understeer_gradient'] (~0.001) matches the steering the car needs beyond the
-    geometric angle, per m/s^2 of cornering, below 85 % of its grip (within 0.002)."""
+    """car_params['understeer_gradient'] matches the steering the car needs beyond the
+    geometric angle per m/s^2 of cornering, measured like sim/measure_car.py (below half the
+    grip, circles no tighter than the tracks' 2.5 m), within 0.0005, at full and 70 % grip."""
     from sim.measure_car import steady_circle
-    env = RacingEnv(car="mujoco")
-    K, p = env.car_params["understeer_gradient"], env.car_params
-    ks = []
-    for v, d in ((3.0, 0.06), (4.0, 0.06), (5.0, 0.04), (5.0, 0.08), (6.0, 0.04)):
-        c = steady_circle("mujoco", 1.0, v, d)
-        assert c["settled"] and c["a_y"] < 0.85 * p["a_lat_max"]
-        geometric = math.atan(p["wheelbase"] / math.sqrt(c["R"] ** 2 - p["lr"] ** 2))
-        ks.append((c["delta"] - geometric) / c["a_y"])
-    assert abs(float(np.median(ks)) - K) < 0.002, (ks, K)
+    for mu_scale in (1.0, 0.7):
+        p = RacingEnv(car="mujoco", mu_scale=mu_scale).car_params
+        x, y = [], []
+        for v, d in ((3.0, 0.06), (4.0, 0.04), (4.0, 0.06), (5.0, 0.04), (6.0, 0.02), (7.0, 0.02)):
+            c = steady_circle("mujoco", mu_scale, v, d)
+            assert c["settled"] and c["R"] >= 2.5 and c["a_y"] < 0.5 * p["a_lat_max"], c
+            x.append(c["a_y"])
+            y.append(c["delta"] - math.atan(p["wheelbase"] / math.sqrt(c["R"] ** 2 - p["lr"] ** 2)))
+        x, y = np.array(x), np.array(y)
+        k_measured = float(x @ y / (x @ x))          # least squares, as in measure_car
+        assert abs(k_measured - p["understeer_gradient"]) < 0.0005, (mu_scale, k_measured, p["understeer_gradient"])
 
 
 def test_grass_slows():
@@ -170,6 +173,38 @@ def test_grass_slows():
     for _ in range(40):
         _, _, term, _, info = env.step([1.0, 0.0])
     assert not term and info["off_track"] and info["vx"] < 3.0
+
+
+def test_wheelspin_is_limited():
+    """Full throttle on grass at low grip: the wheels spin, but never faster than top speed at
+    the rim (the motor's limit). Unlimited wheelspin once made the car hop and flip."""
+    p = MujocoCarParams()
+    p.mu *= 0.6
+    car = MujocoCar(p)
+    car.reset(0.0, 0.0, 0.0, vx=1.0)
+    fastest = 0.0
+    for k in range(80):
+        car.step(1.0, 0.3 * math.sin(k / 6), grass=True)
+        fastest = max(fastest, max(abs(car.data.qvel[i]) * p.wheel_radius for i in car._spin_v))
+        assert car.upright
+    assert fastest < p.v_max + 0.5, fastest
+
+
+def test_stays_sane_under_random_driving():
+    """Random commands for 2 minutes on grass and track at low grip: the car never flips, never
+    leaves the ground by more than a few mm, and every number stays finite."""
+    rng = np.random.default_rng(0)
+    env = RacingEnv(car="mujoco", track="hidden", mu_scale=0.6, time_limit=120.0, log=False)
+    env.reset(seed=0)
+    car, a = env._car, np.zeros(2)
+    for k in range(2400):
+        if k % 10 == 0:
+            a = rng.uniform(-1.0, 1.0, 2)
+        _, _, term, trunc, info = env.step(a)
+        assert car.upright and np.all(np.isfinite(car.state))
+        assert abs(car.data.qpos[2] - car.p.wheel_radius) < 0.005
+        if term or trunc:
+            break
 
 
 def test_upright_in_hard_corner():
