@@ -100,11 +100,19 @@ class CarParams:
         c_rear = self.B_r * self.C_r * self.mu * self.mass * G * self.lf / L
         return self.mass / L * (self.lr / c_front - self.lf / c_rear)
 
+    @property
+    def grip_shared(self) -> bool:
+        """Do speeding up / braking and cornering share the tires' grip? False for this car:
+        braking or accelerating doesn't reduce its cornering grip (known simplification); in a
+        corner it reached 1.25 x a_lat_max of total acceleration."""
+        return False
+
     def to_dict(self):
         d = asdict(self)
         d["wheelbase"] = self.wheelbase
         d["a_lat_max"] = self.a_lat_max
         d["understeer_gradient"] = self.understeer_gradient
+        d["grip_shared"] = self.grip_shared
         return d
 
 

@@ -1,7 +1,14 @@
 """The car's equations as CasADi functions, for model-based controllers (MPCC).
 
-These are the SAME equations the simulator runs (sim/car_numpy.py, our models document
-sections 3.2-3.3); a test checks that both give identical numbers. Requires `casadi`.
+The dynamic bicycle model with Pacejka tires (our models document sections 3.2-3.3). Requires
+`casadi`. Which car it describes depends on the car values it gets:
+  * NumPy car (car="numpy"): these are the SAME equations the simulator runs (sim/car_numpy.py);
+    a test checks that both give identical numbers.
+  * MuJoCo car (car="mujoco"): the simulator is a real-wheel MuJoCo car, not these equations.
+    env.car_params holds tire numbers fitted to it (sim/fit_model.py), so this model predicts
+    it closely but not exactly: e.g. the MuJoCo car's speeding up / braking uses cornering
+    grip (car_params["grip_shared"]), which this model leaves out. That gap is the model
+    mismatch a real car would have.
 
     from sim.car_casadi import dynamic_model, kinematic_model, discretize
     f = dynamic_model(env.car_params)        # xdot = f(x, u)

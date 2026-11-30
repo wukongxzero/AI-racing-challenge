@@ -171,6 +171,53 @@ def test_understeer_gradient_matches_car():
         assert abs(k_measured - p["understeer_gradient"]) < 0.0005, (mu_scale, k_measured, p["understeer_gradient"])
 
 
+def test_grip_shared_matches_both_cars():
+    """car_params['grip_shared'] tells the truth: on the MuJoCo car, full brake or full throttle
+    in a corner keeps the total acceleration within ~a_lat_max; the NumPy car exceeds it."""
+    from sim.car_interface import default_params, make_car
+
+    def largest_total(kind):
+        p = default_params(kind)
+        best = 0.0
+        for d in (0.07, 0.13):
+            for thr in (1.0, -1.0):
+                car = make_car(kind, p)
+                car.reset(0.0, 0.0, 0.0, vx=5.0)
+                _hold_speed(car, 5.0, d, 60)
+                s = []
+                for _ in range(3):
+                    car.step(thr, d)
+                    s.append(list(car.state))
+                s = np.array(s)
+                ax = (s[2, 3] - s[0, 3]) / 0.1 - s[1, 4] * s[1, 5]
+                ay = s[1, 3] * s[1, 5] + (s[2, 4] - s[0, 4]) / 0.1
+                best = max(best, math.hypot(ax, ay))
+        return best, p
+
+    total, p = largest_total("mujoco")
+    assert p.grip_shared and total < 1.05 * p.a_lat_max, (total, p.a_lat_max)
+    total, p = largest_total("numpy")
+    assert not p.grip_shared and total > 1.1 * p.a_lat_max, (total, p.a_lat_max)
+
+
+def test_fitted_model_predicts_the_car():
+    """The bicycle model with the MuJoCo car's car_params (the fitted tire numbers, as MPCC
+    gets them) predicts fresh drives clearly better than with the NumPy car's Liniger numbers,
+    and it is the same model as sim.car_casadi.dynamic_model."""
+    from sim.car_casadi import dynamic_model
+    from sim.car_numpy import CarParams
+    from sim.fit_model import collect, model_rhs, one_step_rms, usable
+    p = MujocoCarParams()
+    fitted, liniger = (p.B_f, p.C_f, p.B_r, p.C_r), (CarParams.B_f, CarParams.C_f, CarParams.B_r, CarParams.C_r)
+    x = np.array([[0.0, 0.0, 0.3, 4.0, 0.2, 1.0]])
+    assert np.allclose(model_rhs(x, np.array([1.0]), np.array([0.1]), p, fitted)[0],
+                       np.array(dynamic_model(RacingEnv(car="mujoco").car_params)(x[0], [1.0, 0.1])).ravel())
+    data = collect([7], seconds=30.0)
+    data = data[usable(data, p)]
+    good, old = one_step_rms(fitted, data, p), one_step_rms(liniger, data, p)
+    assert good[1] < 0.5 * old[1] and good[2] < 0.8 * old[2], (good, old)   # vy and yaw rate
+
+
 def test_grass_slows():
     env = RacingEnv(car="mujoco", off_track="grass")
     env.reset(options={"e_c0": 1.2, "v0": 6.0})             # start on grass

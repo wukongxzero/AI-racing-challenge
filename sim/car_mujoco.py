@@ -62,6 +62,16 @@ class MujocoCarParams(CarParams):
     abs_slip_start: float = 0.0    # ABS: brake torque starts fading at this wheel slip ...
     abs_slip_end: float = 0.40     # ... and is gone at this one (slip = how much slower a
                                    #     wheel turns than it moves over the ground, 0.1 = 10 %)
+    # Tire numbers of the bicycle model fitted to this car (python -m sim.fit_model), so
+    # sim.car_casadi.dynamic_model(env.car_params) - e.g. MPCC's model - describes the MuJoCo
+    # car: 0.4 s ahead it is off by 6.0 cm / 2.8 deg (median) vs 18 cm / 5.2 deg with the NumPy
+    # car's Liniger numbers. Stiffness capped at B <= 20 so MPCC's coarse integration still
+    # works (uncapped: B_f 106.7, C_f 0.7146, B_r 146.9, C_r 0.8121; see sim/fit_model.py).
+    # The car itself doesn't use them: its grip comes from MuJoCo's contacts.
+    B_f: float = 20.0
+    C_f: float = 0.8203
+    B_r: float = 20.0
+    C_r: float = 1.5931
 
     # Measured with `python -m sim.measure_car --car mujoco` (70 steady circles at held speed,
     # 2-8 m/s, steering 0.02-0.30 rad, at mu_scale 0.6-1.0); sim/tests/test_mujoco.py checks them.
@@ -83,6 +93,14 @@ class MujocoCarParams(CarParams):
         understeers gradually, K ~ 0.010.) In circles tighter than any track corner
         (R < 2 m) its wide tires scrub and it needs more steering (K ~ 0.005)."""
         return 0.0005 * 0.9 / self.mu
+
+    @property
+    def grip_shared(self) -> bool:
+        """True: speeding up or braking uses the same tire grip as cornering. The total
+        acceleration sqrt(a_x^2 + a_y^2) stays within about a_lat_max (measured: at most
+        1.01 x a_lat_max while cornering at 3-9 m/s^2 with full throttle or full brake), so
+        e.g. full throttle (~5 m/s^2) leaves only ~7 m/s^2 for cornering."""
+        return True
 
 
 def build_mjcf(p: MujocoCarParams) -> str:

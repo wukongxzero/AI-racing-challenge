@@ -61,7 +61,7 @@ def params_for(kind: str, given=None) -> CarParams:
     values = dict(given) if isinstance(given, dict) else {f.name: getattr(given, f.name) for f in fields(given)}
     own = {f.name for f in fields(p)}
     known = own | {f.name for f in fields(CarParams)} | _other_car_fields() | {
-        "wheelbase", "a_lat_max", "understeer_gradient"}
+        "wheelbase", "a_lat_max", "understeer_gradient", "grip_shared"}
     unknown = set(values) - known
     if unknown:
         raise ValueError(f"unknown car value(s) {sorted(unknown)}")
