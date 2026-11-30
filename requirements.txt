@@ -7,3 +7,4 @@ stable-baselines3
 casadi
 tensorboard
 imageio[ffmpeg]
+mujoco

@@ -17,7 +17,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .car_interface import make_car
+from .car_interface import default_params, make_car
 from .car_numpy import CarParams
 from .track import Track, load_track
 
@@ -68,7 +68,8 @@ class RacingEnv(_Base):
     """Racing environment.
 
     Args:
-        car:            "numpy" (stand-in) or "mujoco" (later, same interface).
+        car:            "numpy" (dynamic bicycle model) or "mujoco" (real-wheel MuJoCo car);
+                        same interface, each with its own measured env.car_params.
         track:          "training", "hidden", or a path to a track CSV.
         off_track:      "grass"     - car slows on grass and keeps going (races);
                         "terminate" - episode ends when the car leaves the road.
@@ -102,7 +103,7 @@ class RacingEnv(_Base):
             raise ValueError("off_track must be 'grass' or 'terminate'")
 
         self.track: Track = track if isinstance(track, Track) else load_track(track)
-        self._params = replace(car_params) if car_params is not None else CarParams()
+        self._params = replace(car_params) if car_params is not None else default_params(car)
         self._mu_base = self._params.mu
         self.mu_scale = float(mu_scale)
         self._params.mu = self._mu_base * self.mu_scale   # also applied again at every reset

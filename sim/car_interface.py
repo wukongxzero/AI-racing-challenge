@@ -35,10 +35,21 @@ class Car(Protocol):
     def step(self, throttle: float, delta_target: float, grass: bool = False) -> object: ...
 
 
+def default_params(kind: str) -> CarParams:
+    """The car values each car uses by default (they become env.car_params)."""
+    if kind == "numpy":
+        return CarParams()
+    if kind == "mujoco":
+        from .car_mujoco import MujocoCarParams   # imported here: MuJoCo is only needed for this car
+        return MujocoCarParams()
+    raise ValueError(f"unknown car {kind!r} (use 'numpy' or 'mujoco')")
+
+
 def make_car(kind: str, params: CarParams) -> Car:
-    """Create the car RacingEnv drives: "numpy" now, "mujoco" once it exists."""
+    """Create the car RacingEnv drives: "numpy" or "mujoco"."""
     if kind == "numpy":
         return NumpyCar(params)
     if kind == "mujoco":
-        raise NotImplementedError("MuJoCo car not available yet - use car='numpy'.")
+        from .car_mujoco import MujocoCar
+        return MujocoCar(params)
     raise ValueError(f"unknown car {kind!r} (use 'numpy' or 'mujoco')")

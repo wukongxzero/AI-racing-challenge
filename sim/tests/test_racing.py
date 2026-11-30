@@ -696,12 +696,14 @@ def test_keyboard_attempt_log(tmp_path=None):
         os.remove(laps)
 
 
-def test_mujoco_placeholder():
+def test_car_choice():
+    """car= picks the car (the MuJoCo car has its own tests in test_mujoco.py); an unknown
+    car is refused."""
     try:
-        RacingEnv(car="mujoco")
-    except NotImplementedError:
+        RacingEnv(car="lego")
+    except ValueError:
         return
-    raise AssertionError
+    raise AssertionError("unknown car accepted")
 
 
 if __name__ == "__main__":
