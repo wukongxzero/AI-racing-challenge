@@ -13,12 +13,10 @@ from __future__ import annotations
 
 import csv
 import time
-from dataclasses import replace
 
 import numpy as np
 
-from .car_interface import default_params, make_car
-from .car_numpy import CarParams
+from .car_interface import make_car, params_for
 from .track import Track, load_track
 
 try:  # Gymnasium is optional; the env works the same without it.
@@ -81,7 +79,8 @@ class RacingEnv(_Base):
                         grip). Can also be set per episode: reset(options={"mu_scale": ...}).
         reward_fn:      optional f(info) -> float replacing the default reward.
         off_track_penalty: default-reward penalty per step spent off track.
-        car_params:     CarParams override (everyone should use the defaults).
+        car_params:     car values to override (CarParams or a dict such as env.car_params);
+                        everyone should use the defaults. Converted to the chosen car's values.
         log:            record the per-step log (turn off for fast training).
         render_mode:    None (default, no drawing - fastest), "rgb_array" (render() returns
                         a top-down picture, e.g. for Gymnasium's RecordVideo) or "human"
@@ -103,7 +102,8 @@ class RacingEnv(_Base):
             raise ValueError("off_track must be 'grass' or 'terminate'")
 
         self.track: Track = track if isinstance(track, Track) else load_track(track)
-        self._params = replace(car_params) if car_params is not None else default_params(car)
+        # this car's defaults, with any values the caller gives (a copy: never changes theirs)
+        self._params = params_for(car, car_params)
         self._mu_base = self._params.mu
         self.mu_scale = float(mu_scale)
         self._params.mu = self._mu_base * self.mu_scale   # also applied again at every reset

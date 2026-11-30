@@ -6,7 +6,7 @@ plus env.car_params for the wheelbase.
 
     python sim/examples/drive_lap.py                    # 1 lap, training track, Pygame view
     python sim/examples/drive_lap.py --laps 3 --track hidden
-    python sim/examples/drive_lap.py --car mujoco           # the MuJoCo car
+    python sim/examples/drive_lap.py --car mujoco       # the MuJoCo car
     python sim/examples/drive_lap.py --no-view --plot   # headless, save a matplotlib plot
     python sim/examples/drive_lap.py --video lap.mp4    # record the lap as a video
 """

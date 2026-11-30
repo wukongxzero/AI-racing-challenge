@@ -25,7 +25,7 @@ jobs:
       # Install the repo the way teammates do (pip install -e .), plus only what the sim
       # tests need (not PyTorch / Stable-Baselines3, which are large)
       - name: Install
-        run: pip install -e . casadi pygame-ce "imageio[ffmpeg]" mujoco
+        run: pip install -e . casadi pygame-ce "imageio[ffmpeg]" mujoco==4.0.1
       - name: Run sim tests
         run: python sim/tests/test_racing.py
       - name: Run MuJoCo car tests

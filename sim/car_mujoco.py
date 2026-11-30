@@ -12,7 +12,8 @@ What our code does (same limits as the NumPy car, so every driver faces the same
   * throttle: +1 = torque on all four wheels worth a_max (all-wheel drive, like the
     NumPy car), -1 = brake torque worth b_max (split by axle load, with ABS). No reverse;
     drive torque cuts out at v_max. No air drag or rolling resistance (as the NumPy car).
-  * grass: less tire friction plus a drag force.
+  * grass: less tire friction plus a drag force against the car's motion (grass_drag * speed,
+    in every direction; the NumPy car applies it to the forward speed only).
 
 Checked (sim/tests/test_mujoco.py, sim/measure_car.py): the results don't change with a
 smaller physics step, MuJoCo's contact settings, or suspension stiffness 3-8 Hz.

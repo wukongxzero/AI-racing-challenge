@@ -21,6 +21,7 @@ A car must have:
 """
 from __future__ import annotations
 
+from dataclasses import fields
 from typing import Protocol
 
 from .car_numpy import CarParams, NumpyCar
@@ -43,6 +44,40 @@ def default_params(kind: str) -> CarParams:
         from .car_mujoco import MujocoCarParams   # imported here: MuJoCo is only needed for this car
         return MujocoCarParams()
     raise ValueError(f"unknown car {kind!r} (use 'numpy' or 'mujoco')")
+
+
+def params_for(kind: str, given=None) -> CarParams:
+    """Car values for car `kind`: its defaults, with every value `given` sets that this car has.
+
+    `given` may be a CarParams (or MujocoCarParams) or a dict such as env.car_params. Values the
+    car doesn't have are skipped if they are only computed ones (wheelbase, a_lat_max, ...) or
+    belong to the other car; a name neither car knows raises an error, so a typo can't be
+    silently ignored. Always returns a new object (the caller's values are never changed).
+    Note: env.car_params["mu"] already includes that env's mu_scale.
+    """
+    p = default_params(kind)
+    if given is None:
+        return p
+    values = dict(given) if isinstance(given, dict) else {f.name: getattr(given, f.name) for f in fields(given)}
+    own = {f.name for f in fields(p)}
+    known = own | {f.name for f in fields(CarParams)} | _other_car_fields() | {
+        "wheelbase", "a_lat_max", "understeer_gradient"}
+    unknown = set(values) - known
+    if unknown:
+        raise ValueError(f"unknown car value(s) {sorted(unknown)}")
+    for k, v in values.items():
+        if k in own:
+            setattr(p, k, v)
+    return p
+
+
+def _other_car_fields():
+    """Names of the MuJoCo car's extra values (empty if MuJoCo isn't installed)."""
+    try:
+        from .car_mujoco import MujocoCarParams
+    except ImportError:
+        return set()
+    return {f.name for f in fields(MujocoCarParams)}
 
 
 def make_car(kind: str, params: CarParams) -> Car:

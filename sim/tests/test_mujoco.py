@@ -54,17 +54,21 @@ def test_launch_brake_top_speed_no_reverse():
     car.reset(0.0, 0.0, 0.0)
     for _ in range(20):                                   # 1 s full gas
         car.step(1.0, 0.0)
-    assert abs(car.state[3] - p.a_max) < 0.1 * p.a_max    # ~5 m/s^2
+    assert abs(car.state[3] - p.a_max) < 0.03 * p.a_max   # 5 m/s^2 within 3 %
     for _ in range(60):
         car.step(1.0, 0.0)
     assert abs(car.state[3] - p.v_max) < 0.1              # top speed
     car.reset(0.0, 0.0, 0.0, vx=6.0)
     for _ in range(4):                                    # 0.2 s full brake
         car.step(-1.0, 0.0)
-    assert abs((6.0 - car.state[3]) / 0.2 - p.b_max) < 0.1 * p.b_max   # ~8 m/s^2
+    assert abs((6.0 - car.state[3]) / 0.2 - p.b_max) < 0.03 * p.b_max  # 8 m/s^2 within 3 %
     for _ in range(40):
         car.step(-1.0, 0.0)
     assert abs(car.state[3]) < 0.01                        # stopped, not reversing
+    car.reset(0.0, 0.0, 0.0, vx=8.0)
+    for _ in range(20):                                   # 1 s coasting: no drag (as agreed)
+        car.step(0.0, 0.0)
+    assert car.state[3] > 8.0 - 0.02
 
 
 def test_brakes_do_not_lock():
@@ -75,7 +79,7 @@ def test_brakes_do_not_lock():
         car.step(-1.0, 0.0)
     vx = car.state[3]
     for i in car._spin_v:
-        assert car.data.qvel[i] * car.p.wheel_radius > 0.6 * vx
+        assert car.data.qvel[i] * car.p.wheel_radius > 0.9 * vx   # rolling, not skidding
     car.reset(0.0, 0.0, 0.0, vx=6.0)
     for _ in range(10):
         car.step(-1.0, 0.3)
@@ -91,9 +95,9 @@ def test_abs_at_low_grip():
     car.reset(0.0, 0.0, 0.0, vx=6.0)
     for _ in range(4):
         car.step(-1.0, 0.0)
-    assert abs((6.0 - car.state[3]) / 0.2 - p.mu * 9.81) < 0.05 * p.mu * 9.81
+    assert abs((6.0 - car.state[3]) / 0.2 - p.mu * 9.81) < 0.03 * p.mu * 9.81
     for i in car._spin_v:
-        assert car.data.qvel[i] * p.wheel_radius > 0.7 * car.state[3]
+        assert car.data.qvel[i] * p.wheel_radius > 0.75 * car.state[3]
 
 
 def test_same_result_with_smaller_physics_step():

@@ -696,6 +696,32 @@ def test_keyboard_attempt_log(tmp_path=None):
         os.remove(laps)
 
 
+def test_car_params_override():
+    """car_params= is converted to the chosen car's values (CarParams, MujocoCarParams or a dict
+    like env.car_params); the caller's object is never changed; a misspelled name is refused."""
+    from sim.car_numpy import CarParams
+    given = CarParams()
+    given.a_max = 4.0
+    env = RacingEnv(car_params=given, mu_scale=0.5)
+    assert env.car_params["a_max"] == 4.0 and given.mu == 0.9          # copied, not changed
+    assert RacingEnv(car_params=env.car_params).car_params["a_max"] == 4.0   # dict works too
+    try:
+        RacingEnv(car_params={"a_maxx": 3.0})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("misspelled car value accepted")
+    try:
+        from sim.car_mujoco import MujocoCarParams
+    except ImportError:
+        return
+    env = RacingEnv(car="mujoco", car_params=given)                    # NumPy values -> MuJoCo car
+    assert isinstance(env._params, MujocoCarParams) and env.car_params["a_max"] == 4.0
+    env.reset()
+    env.step([0.5, 0.1])
+    assert type(RacingEnv(car="numpy", car_params=MujocoCarParams())._params) is CarParams
+
+
 def test_car_choice():
     """car= picks the car (the MuJoCo car has its own tests in test_mujoco.py); an unknown
     car is refused."""
