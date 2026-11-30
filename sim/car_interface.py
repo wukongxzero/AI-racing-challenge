@@ -1,11 +1,12 @@
-"""What a car must provide so RacingEnv can drive it - the boundary the MuJoCo car plugs into.
+"""What a car must provide so RacingEnv can drive it - the boundary every car plugs into.
 
-RacingEnv only ever talks to a car through this interface. A new car (e.g. the MuJoCo car)
-implements it, gets one line in make_car(), and nothing else changes: not the track code,
-not RacingEnv's public API, not anyone's controller.
+RacingEnv only ever talks to a car through this interface (the NumPy car and the MuJoCo car
+both implement it). A new car implements it, gets one line in make_car() and default_params(),
+and nothing else changes: not the track code, not RacingEnv's public API, not anyone's controller.
 
 A car must have:
-    p                    car values: a CarParams (sim/car_numpy.py). RacingEnv reads dt,
+    p                    car values: a CarParams (sim/car_numpy.py) or a subclass of it
+                         (e.g. MujocoCarParams in sim/car_mujoco.py). RacingEnv reads dt,
                          delta_max, width, length, mu and v_max from it, and shows all of it
                          as env.car_params - so MPCC and Pure Pursuit get this car's numbers.
     reset(x, y, psi, vx=0.0)

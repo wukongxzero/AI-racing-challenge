@@ -109,7 +109,7 @@ class RacingEnv(_Base):
         self.mu_scale = float(mu_scale)
         self._params.mu = self._mu_base * self.mu_scale   # also applied again at every reset
         # The car sits behind a small boundary (sim/car_interface.py: reset / step / state),
-        # so the MuJoCo car drops in here without changing anything else.
+        # so each car (NumPy, MuJoCo) plugs in here without changing anything else.
         self._car = make_car(car, self._params)
         self.dt = self._params.dt
         self.off_track_mode = off_track

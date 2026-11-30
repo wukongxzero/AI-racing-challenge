@@ -123,9 +123,10 @@ def pacejka(alpha, B, C, D, E):
 
 
 class NumpyCar:
-    """Stand-in car. RacingEnv drives it; controllers should use RacingEnv only.
+    """The NumPy car (car="numpy"): the fallback car, and the team's planned model that MPCC's
+    equations match exactly. RacingEnv drives it; controllers should use RacingEnv only.
 
-    Interface used by RacingEnv (a MuJoCo car must provide the same):
+    Interface used by RacingEnv (every car provides the same, see sim/car_interface.py):
         reset(x, y, psi, vx), step(throttle, delta_target, grass), state (list of 7 numbers)
     """
 
