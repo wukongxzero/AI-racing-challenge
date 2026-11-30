@@ -82,6 +82,42 @@ def test_brakes_do_not_lock():
     assert car.state[5] > 0.5                              # turning left while braking
 
 
+def test_abs_at_low_grip():
+    """With 30 % less grip full braking asks for more than the tires give: ABS keeps the wheels
+    turning and the car brakes at the grip limit mu*g."""
+    p = MujocoCarParams()
+    p.mu *= 0.7
+    car = MujocoCar(p)
+    car.reset(0.0, 0.0, 0.0, vx=6.0)
+    for _ in range(4):
+        car.step(-1.0, 0.0)
+    assert abs((6.0 - car.state[3]) / 0.2 - p.mu * 9.81) < 0.05 * p.mu * 9.81
+    for i in car._spin_v:
+        assert car.data.qvel[i] * p.wheel_radius > 0.7 * car.state[3]
+
+
+def test_same_result_with_smaller_physics_step():
+    """The physics is resolved: halving MuJoCo's time step (2 ms -> 1 ms) changes launch,
+    braking, cornering grip and yaw response by less than 2 %."""
+    def numbers(dt):
+        car = MujocoCar(MujocoCarParams(physics_dt=dt))
+        car.reset(0.0, 0.0, 0.0)
+        for _ in range(20):
+            car.step(1.0, 0.0)
+        launch = car.state[3]
+        car.reset(0.0, 0.0, 0.0, vx=6.0)
+        for _ in range(4):
+            car.step(-1.0, 0.0)
+        brake = 6.0 - car.state[3]
+        car.reset(0.0, 0.0, 0.0, vx=6.0)
+        _, _, _, vx, _, r, _ = _hold_speed(car, 6.0, 0.08, 80)
+        car.reset(0.0, 0.0, 0.0, vx=4.0)
+        yaw = [car.step(0.3, 0.1)["r"] for _ in range(5)][-1]
+        return np.array([launch, brake, vx * r, yaw])
+    a, b = numbers(0.002), numbers(0.001)
+    assert np.all(np.abs(a - b) < 0.02 * np.abs(b)), (a, b)
+
+
 def test_steering_rate_and_angle_limit():
     env = RacingEnv(car="mujoco")
     env.reset(options={"v0": 2.0})
@@ -103,36 +139,29 @@ def test_left_positive():
 
 def test_a_lat_max_matches_car():
     """car_params['a_lat_max'] = the most sideways grip the car holds in steady cornering
-    (within 5 %), at full and at 70 % friction."""
+    (within 5 %), at full and at 70 % friction. Same steady circles as sim/measure_car.py."""
+    from sim.measure_car import steady_circle
     for mu_scale in (1.0, 0.7):
-        p = MujocoCarParams()
-        p.mu *= mu_scale
-        best = 0.0
-        for v, steer in ((4.0, 0.2), (5.0, 0.1), (6.0, 0.06 if mu_scale == 0.7 else 0.1)):
-            car = MujocoCar(p)
-            car.reset(0.0, 0.0, 0.0, vx=v)
-            ays = []
-            for _ in range(100):
-                car.step(float(np.clip(2.0 * (v - car.state[3]), -1, 1)), steer)
-                ays.append(car.state[3] * car.state[5])
-            best = max(best, float(np.mean(ays[-30:])))
-        a = p.a_lat_max
+        best = max(c["a_y"] for c in (steady_circle("mujoco", mu_scale, v, d)
+                                      for v, d in ((4.0, 0.2), (5.0, 0.13), (6.0, 0.1), (7.0, 0.06)))
+                   if c["settled"])
+        a = RacingEnv(car="mujoco", mu_scale=mu_scale).car_params["a_lat_max"]
         assert abs(best - a) < 0.05 * a, (mu_scale, best, a)
-    assert abs(RacingEnv(car="mujoco", mu_scale=0.7).car_params["a_lat_max"]
-               - 0.7 * MujocoCarParams().a_lat_max) < 1e-9
 
 
 def test_understeer_gradient_matches_car():
-    """Below the grip limit the car goes where its wheels point: K is tiny (|K - measured|
-    < 0.001 rad per m/s^2, vs 0.010 for the NumPy car)."""
-    p = MujocoCarParams()
-    K = RacingEnv(car="mujoco").car_params["understeer_gradient"]
-    for v, d in ((3.0, 0.06), (5.0, 0.03)):
-        car = MujocoCar(p)
-        car.reset(0.0, 0.0, 0.0, vx=v)
-        _, _, _, vx, _, r, delta = _hold_speed(car, v, d, 100)
-        k_measured = (delta - p.wheelbase * r / vx) / (vx * r)
-        assert abs(k_measured - K) < 0.001, (v, k_measured, K)
+    """car_params['understeer_gradient'] (~0.001) matches the steering the car needs beyond the
+    geometric angle, per m/s^2 of cornering, below 85 % of its grip (within 0.002)."""
+    from sim.measure_car import steady_circle
+    env = RacingEnv(car="mujoco")
+    K, p = env.car_params["understeer_gradient"], env.car_params
+    ks = []
+    for v, d in ((3.0, 0.06), (4.0, 0.06), (5.0, 0.04), (5.0, 0.08), (6.0, 0.04)):
+        c = steady_circle("mujoco", 1.0, v, d)
+        assert c["settled"] and c["a_y"] < 0.85 * p["a_lat_max"]
+        geometric = math.atan(p["wheelbase"] / math.sqrt(c["R"] ** 2 - p["lr"] ** 2))
+        ks.append((c["delta"] - geometric) / c["a_y"])
+    assert abs(float(np.median(ks)) - K) < 0.002, (ks, K)
 
 
 def test_grass_slows():

@@ -38,25 +38,35 @@ class MujocoCarParams(CarParams):
     wheel_mass: float = 0.1        # kg each (included in `mass`)
     track_width: float = 0.26      # m, left-right distance between wheel centres
     cg_height: float = 0.02        # m, centre of mass above the wheel axles (low: no tipping)
+    susp_freq: float = 5.0         # Hz, how fast the car bounces on its springs (stiff RC car)
+    susp_damping_ratio: float = 0.4  # shock absorbers: 0 = bounces forever, 1 = no bounce
     physics_dt: float = 0.002      # s, MuJoCo time step (25 steps per 50 ms command)
-    steer_kp: float = 100.0        # steering servo stiffness (N m / rad)
-    steer_kv: float = 2.0          # steering servo damping (N m s / rad)
+    steer_kp: float = 3000.0       # steering servo stiffness (N m / rad); its damping is set
+                                   # for critical damping (fast, no overshoot) in build_mjcf
+    steer_armature: float = 0.002  # kg m^2, inertia of the steering mechanism (keeps the stiff
+                                   # servo numerically smooth)
     brake_blend: float = 0.2       # m/s of wheel-rim speed over which brake torque fades in
+    abs_slip_start: float = 0.0    # ABS: brake torque starts fading at this wheel slip ...
+    abs_slip_end: float = 0.40     # ... and is gone at this one (slip = how much slower the
+                                   #     wheel turns than the car moves, 0.1 = 10 %)
 
-    # Measured from steady circles at held speed (3-7 m/s, steering 0.03-0.42 rad, mu_scale 1.0
-    # and 0.7; tests check both). They replace the NumPy car's tire formulas.
+    # Measured with `python -m sim.measure_car --car mujoco` (60 steady circles at held speed,
+    # 2-7 m/s, steering 0.02-0.30 rad, at mu_scale 0.6-1.0); sim/tests/test_mujoco.py checks them.
+    # They replace the NumPy car's tire formulas, which don't describe this car.
     @property
     def a_lat_max(self) -> float:
-        """Usable sideways grip (m/s^2): the most the car holds in steady cornering, 0.91*mu*g
-        (about 8.0 m/s^2 at full grip; measured 7.9 at mu_scale 1.0, 5.8 at 0.7)."""
-        return 0.91 * self.mu * G
+        """Usable sideways grip (m/s^2): the most the car holds in steady cornering. Measured
+        0.993-0.999 * mu*g at every mu_scale (8.8 m/s^2 at full grip): plain friction,
+        grip = mu * weight."""
+        return 0.99 * self.mu * G
 
     @property
     def understeer_gradient(self) -> float:
-        """Understeer K (rad per m/s^2): delta = L/R + K*v^2/R. Measured about 0.0003, i.e. the
-        car goes where its wheels point (MuJoCo's tires barely slip) until it reaches the grip
-        limit, where it suddenly pushes wide."""
-        return 0.0003
+        """Understeer K (rad per m/s^2): to drive a circle the wheels need the geometric angle
+        plus K * a_y. Measured about 0.001 (scatter 0-0.003) up to ~85 % of the grip: the car
+        goes almost exactly where its wheels point, then near the grip limit it suddenly
+        pushes wide (the NumPy car instead understeers gradually, K ~ 0.010)."""
+        return 0.001
 
 
 def build_mjcf(p: MujocoCarParams) -> str:
@@ -68,33 +78,53 @@ def build_mjcf(p: MujocoCarParams) -> str:
     # own mass forward so the whole car's centre of mass is at the body origin
     x_wheels = 2 * p.wheel_mass * (p.lf - p.lr)
     cx = -x_wheels / m_body
-    # body yaw inertia so the whole car has Iz (wheels add m d^2 each)
-    iz_wheels = 2 * p.wheel_mass * (p.lf ** 2 + p.lr ** 2 + 2 * y ** 2)
-    iz = max(p.Iz - iz_wheels, 1e-3)
-    ix, iy = 0.4 * iz, 0.8 * iz
     iw = 0.5 * p.wheel_mass * r * r                     # wheel spin inertia (solid disc)
-    ia = p.wheel_mass * (3 * r * r + p.wheel_width ** 2) / 12
+    ia = p.wheel_mass * (3 * r * r + p.wheel_width ** 2) / 12   # wheel inertia about other axes
+    # body yaw inertia so the whole car has Iz (each wheel adds its own ia plus m d^2)
+    iz_wheels = 4 * ia + 2 * p.wheel_mass * (p.lf ** 2 + p.lr ** 2 + 2 * y ** 2)
+    iz = max(p.Iz - iz_wheels, 1e-3)
+    ix, iy = 0.4 * iz, 0.8 * iz                         # roll / pitch: only matter for load transfer
+    # steering servo damping for critical damping of what it turns (mechanism + wheel)
+    kv = 2.0 * math.sqrt(p.steer_kp * (p.steer_armature + ia))
+
+    # Suspension: each wheel hangs on a vertical spring + shock absorber (a rigid car on four
+    # rigid wheels rocks on two of them, like a table with one short leg). Spring stiffness from
+    # the bounce frequency of the body mass on one corner; the springs are preloaded with each
+    # corner's static weight, so at rest they sit at 0 (no sag to wait for after reset).
+    m_corner = m_body / 4
+    k_susp = m_corner * (2 * math.pi * p.susp_freq) ** 2
+    c_susp = 2 * p.susp_damping_ratio * math.sqrt(k_susp * m_corner)
+    front_share = (p.lr + cx) / p.wheelbase              # body weight on the front axle
+    preload = {True: m_body * G * front_share / 2, False: m_body * G * (1 - front_share) / 2}
 
     def wheel(name, x, yy, steered):
+        # condim 3 = sliding friction only (forward and sideways), coefficient mu
         geom = (f'<geom name="tire_{name}" type="cylinder" size="{r} {hw}" zaxis="0 1 0" '
-                f'contype="1" conaffinity="0" friction="{p.mu} 0.005 0.0001"/>')
+                f'contype="1" conaffinity="0" condim="3" friction="{p.mu} 0 0"/>')
         spin = (f'<body name="wheel_{name}"><joint name="spin_{name}" type="hinge" axis="0 1 0" '
                 f'damping="1e-4"/><inertial pos="0 0 0" mass="{p.wheel_mass}" '
                 f'diaginertia="{ia} {iw} {ia}"/>{geom}</body>')
         if steered:   # front wheel: a steering hinge (vertical axis) carries the spinning wheel
-            return (f'<body name="knuckle_{name}" pos="{x} {yy} 0">'
+            spin = (f'<body name="knuckle_{name}">'
                     f'<joint name="steer_{name}" type="hinge" axis="0 0 1" range="-0.6 0.6" '
-                    f'armature="0.002" damping="0.01"/>'
+                    f'armature="{p.steer_armature}"/>'
                     f'<inertial pos="0 0 0" mass="0.001" diaginertia="1e-6 1e-6 1e-6"/>'
                     f'{spin}</body>')
-        return spin.replace("<body name=", f'<body pos="{x} {yy} 0" name=', 1)
+        # springref = -preload/k: at slide position 0 the spring already pushes with the weight
+        return (f'<body name="corner_{name}" pos="{x} {yy} 0">'
+                f'<joint name="susp_{name}" type="slide" axis="0 0 1" range="-0.03 0.03" '
+                f'stiffness="{k_susp}" springref="{-preload[steered] / k_susp}" damping="{c_susp}"/>'
+                f'<inertial pos="0 0 0" mass="0.001" diaginertia="1e-6 1e-6 1e-6"/>'
+                f'{spin}</body>')
 
     return f"""
 <mujoco model="f1tenth_car">
   <compiler angle="radian"/>
   <option timestep="{p.physics_dt}" integrator="implicitfast" cone="elliptic"/>
   <worldbody>
-    <geom name="floor" type="plane" size="0 0 1" contype="0" conaffinity="1" friction="0.01 0.005 0.0001"/>
+    <!-- MuJoCo uses the larger friction of two touching surfaces, so the floor's tiny value
+         means the tire's mu decides the grip -->
+    <geom name="floor" type="plane" size="0 0 1" contype="0" conaffinity="1" condim="3" friction="0.01 0 0"/>
     <body name="car" pos="0 0 {r}">
       <freejoint name="car_free"/>
       <inertial pos="{cx} 0 {p.cg_height}" mass="{m_body}" diaginertia="{ix} {iy} {iz}"/>
@@ -107,8 +137,8 @@ def build_mjcf(p: MujocoCarParams) -> str:
     </body>
   </worldbody>
   <actuator>
-    <position name="steer_fl" joint="steer_fl" kp="{p.steer_kp}" kv="{p.steer_kv}"/>
-    <position name="steer_fr" joint="steer_fr" kp="{p.steer_kp}" kv="{p.steer_kv}"/>
+    <position name="steer_fl" joint="steer_fl" kp="{p.steer_kp}" kv="{kv}"/>
+    <position name="steer_fr" joint="steer_fr" kp="{p.steer_kp}" kv="{kv}"/>
     <motor name="drive_fl" joint="spin_fl"/>
     <motor name="drive_fr" joint="spin_fr"/>
     <motor name="drive_rl" joint="spin_rl"/>
@@ -168,13 +198,13 @@ class MujocoCar:
         r = p.wheel_radius
         m_eff = p.mass + 4.0 * (0.5 * p.wheel_mass * r * r) / (r * r)
         t_drive = m_eff * p.a_max * r / 4.0
-        # Braking shifts weight to the front (load transfer m*b*h/L), so the front tires can take
-        # more brake torque; split it like the axle loads while braking (real cars do the same).
-        # Equal torque on all four wheels would lock the rear wheels.
+        # Brakes: total torque for b_max, split between the axles like the axle loads while
+        # braking (braking shifts weight to the front: load transfer m*b*h/L), as real cars do;
+        # an even split would lock the lightly loaded rear wheels first.
+        t_brake_total = m_eff * p.b_max * r
         h_cg = r + p.cg_height
-        front = (p.mass * G * p.lr / p.wheelbase + p.mass * p.b_max * h_cg / p.wheelbase) / (p.mass * G)
-        t_brake_axle = m_eff * p.b_max * r / 2.0               # per axle if split 50/50
-        t_brake = (2 * front * t_brake_axle,) * 2 + (2 * (1 - front) * t_brake_axle,) * 2
+        front = (p.lr + p.b_max * h_cg / G) / p.wheelbase       # front share of the load (~0.69)
+        t_brake = (front * t_brake_total / 2,) * 2 + ((1 - front) * t_brake_total / 2,) * 2
         h = p.physics_dt
 
         for _ in range(self.n_sub):
@@ -195,7 +225,8 @@ class MujocoCar:
                     # simple ABS: less brake torque once the wheel turns >10 % slower than the car
                     # moves (it starts to skid); none at 25 %. A locked wheel can't steer.
                     skid = (vx - rim) / max(vx, 1.0)
-                    abs_factor = max(0.0, min(1.0, (0.25 - skid) / 0.15))
+                    abs_factor = max(0.0, min(1.0, (p.abs_slip_end - skid)
+                                              / (p.abs_slip_end - p.abs_slip_start)))
                     d.ctrl[a] = throttle * tb * fade * abs_factor
             # grass drag: a force against the car's motion (a -= grass_drag * v)
             d.xfrc_applied[self._body, 0:2] = (-p.mass * p.grass_drag * d.qvel[0:2]) if grass else 0.0
