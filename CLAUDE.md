@@ -60,7 +60,7 @@ MuJoCo (final physics engine) · CasADi + IPOPT (MPCC) · Stable-Baselines3 (PPO
 
 ### 5.1 Code interface (names are proposals the team accepted)
 ```python
-env = RacingEnv(car="numpy")   # or car="mujoco" later – one word switches the car
+env = RacingEnv(car="numpy")   # or car="mujoco" – one word switches the car
 obs, info = env.reset(seed=None, options=None)
 obs, reward, terminated, truncated, info = env.step(action)   # action = [throttle, steering], each in [-1, 1]
 action = env.to_action(accel, steer)                          # converter: m/s^2 and rad -> [-1, 1]
@@ -82,6 +82,14 @@ gymnasium.make("Racing-v0", **kwargs)        # same env through Gymnasium's regi
 RacingEnv(render_mode="rgb_array" | "human")  # pictures for videos / a live window
 from sim.video import record_episode         # save an episode as MP4 (any Python version)
 from sim.teleop import KeyboardTeleop        # arrow keys -> the same [throttle, steering] commands
+```
+**Additions (Nov 30, all optional – nothing above changed):**
+```python
+RacingEnv(car="mujoco")                       # the real-wheel MuJoCo car (sim/car_mujoco.py)
+env.car_params["grip_shared"]                 # True: speeding up / braking uses cornering grip (MuJoCo car)
+RacingEnv(car_params=...)                     # CarParams or a dict like env.car_params; converted to the chosen car
+python -m sim.measure_car --car mujoco        # measures launch, braking, a_lat_max, understeer (steady circles)
+python -m sim.fit_model                       # fits the bicycle model's tire numbers to the MuJoCo car
 ```
 **Update (Nov 22):** `track.project` takes the car's heading `psi` – heading error can't be
 computed from position alone. `track.point_at(s)` was added so Pure Pursuit can find its
@@ -169,9 +177,21 @@ directly. `reward` is for PPO; Pavan owns its design.
   `C++/Params/model.json`, identified on their 1:43 car; checked Nov 22). Peak force =
   mu × axle load, mu = 0.9 (their D / axle load). Cite both paper and repo in the report. Max
   sideways grip ≈ 0.8 g; the car understeers (needs more steering than geometry says).
-- **The NumPy car is the fallback final car**: if the real-wheel MuJoCo car isn't working
-  by ~Nov 25–26, we use the NumPy car instead of building a no-contact MuJoCo backup
-  (same tire equations, so the backup would add nothing). Cristhian's plan; noted in PR #1.
+- **MuJoCo car (Nov 30, branch `mujoco-car`)**: `RacingEnv(car="mujoco")`, a car body on four
+  sprung wheels touching the floor; grip from MuJoCo's contacts. Same commands and limits
+  (steering 0.42 rad / 3.2 rad/s, accel 5, brake 8, top speed 8, mu 0.9, AWD, no drag); our
+  code adds a stiff steering servo, brake split by axle load + ABS, a per-wheel motor speed
+  limit, grass (less friction + drag). Measured (`sim/measure_car.py`, tested):
+  a_lat_max = 0.99·mu·g (≈ 8.7 m/s²), understeer_gradient = 0.0005·0.9/mu (neutral, then
+  pushes wide at the limit), grip_shared = True (total acceleration ≤ ~a_lat_max). Its
+  car_params carry bicycle-model tire numbers fitted to it (`sim/fit_model.py`, B ≤ 20 so
+  MPCC's 2-sub-step RK4 still works), so `sim.car_casadi.dynamic_model(env.car_params)` is a
+  fitted model of it, not exact (6.0 cm / 2.8° off after 0.4 s). Known limitation: a sliding
+  front tire bounces ≤ 1.5 mm at ~90 Hz (MuJoCo soft contacts). ~3× slower to step than the
+  NumPy car. `mujoco==4.0.1` pinned. The default stays `car="numpy"`: switching the final
+  results to the MuJoCo car is a team decision (proposed with the PR).
+- The NumPy car stays available and unchanged (fallback, and the "nominal model" for
+  model-mismatch experiments).
 - Everyone uses only these car values, so all controllers race the same car.
 - Run modes: **evaluation** (simulation waits for each controller, so lap times don't depend
   on computer speed) and **game** (real time).
@@ -210,8 +230,8 @@ Ship a minimal working version first (track + car + reset/step), push it, then a
 
 ## 7. What comes after (the future, so design for it now)
 
-- **MuJoCo car (by Nov 27)** replaces the NumPy car behind `RacingEnv(car="mujoco")`.
-  Plan (shared with the team, also in the preliminary report):
+- **MuJoCo car** – built Nov 30 behind `RacingEnv(car="mujoco")` (see 5.7); the real-wheel
+  option worked, after adding suspension, a motor speed limit and ABS. Original plan:
   1. **Real wheels first** – chassis + 4 wheels touching the floor, grip from MuJoCo's contact
      model. Start from an existing MuJoCo example car. Risk: contact tuning can be glitchy
      (jitter, bouncing, flipping, unrealistic grip).
@@ -224,8 +244,10 @@ Ship a minimal working version first (track + car + reset/step), push it, then a
   the car behind a clear internal boundary so a second car implementation drops in without
   touching the track code, `RacingEnv`'s public API, or anyone else's code. Keep the NumPy
   car working as a fallback.
-- **Model numbers for MPCC**: after the MuJoCo car exists, Cristhian fits a bicycle model to
-  logged test drives (least squares) and shares the parameters with Berinay.
+- **Model numbers for MPCC**: done Nov 30 – `sim/fit_model.py` fits the bicycle model's tire
+  numbers to logged MuJoCo drives by least squares; they are in the MuJoCo car's car_params
+  (so MPCC gets them through `dynamic_model(env.car_params)`). Best uncapped fit and the
+  stiffness trade-off are documented in `sim/fit_model.py` and `sim/README.md`.
 - **Game (Nathaly)**: top-down Pygame view; modes Human vs MPCC, Human vs PPO, Human vs Pure
   Pursuit, and all-AI race; opponents are "ghosts" (visible, no collisions); results screen
   with lap times. Rendering should be separate from physics so the game can draw several
@@ -327,3 +349,8 @@ identification by least squares (fitting the bicycle model) and the model-mismat
 | Nov 22 | Human steering assist ON by default (makes on/off-key driving much easier); report it as part of the human setup | Nathaly (game), results | Yes (PR #2 notes) |
 | Nov 22 | Human braking assist (on by default; B toggles): too fast for a corner within 8 m -> less gas or brake. Steering assist strength adjustable ([ / ], default x1.4). Both reported as human setup | Nathaly (game: pass `track=env.track`), results | Yes (PR #2 notes) |
 | Nov 22 | Human logs (`drive_keyboard.py --log`) record the assist settings at every step and per lap (`assists` column), so results can state exactly which assists the human used | Nathaly (results) | Yes (PR #2 notes) |
+| Nov 30 | MuJoCo car added: `RacingEnv(car="mujoco")` (`sim/car_mujoco.py`, tests `sim/tests/test_mujoco.py`). Same commands/limits; measured car_params (a_lat_max 0.99·mu·g, understeer_gradient 0.0005·0.9/mu, fitted tire numbers B_f 20, C_f 0.8203, B_r 20, C_r 1.5931). Default car unchanged (`numpy`); switching results to MuJoCo proposed to the team | Everyone (MPCC retune / PPO retrain / eval re-run if adopted) | No – message drafted |
+| Nov 30 | `car_params["grip_shared"]` (new, both cars): MuJoCo car True (speeding up / braking uses cornering grip, total ≤ ~a_lat_max), NumPy car False | Nathaly (speed profiles), Berinay | No – message drafted |
+| Nov 30 | `RacingEnv(car_params=...)` accepts CarParams / MujocoCarParams / dict and converts to the chosen car (was: crash for the MuJoCo car); misspelled names raise | Anyone overriding car values (eval tools) | No – message drafted |
+| Nov 30 | `mujoco==4.0.1` added to `requirements.txt` and CI (CI runs `sim/tests/test_mujoco.py`); README: re-run `pip install -e .` after pulls that change `pyproject.toml` (`controllers` became a package in PR #4) | Everyone (install) | No – message drafted |
+| Nov 30 | New tools: `python -m sim.measure_car` (handling numbers of either car), `python -m sim.fit_model` (bicycle-model fit to the MuJoCo car); `sim.car_casadi` docstring states which car it matches exactly | Berinay (model), report | No – message drafted |

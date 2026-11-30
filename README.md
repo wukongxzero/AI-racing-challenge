@@ -22,7 +22,8 @@ controllers alone. The simulator doubles as a Pygame game.
 python3 -m venv .venv
 source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-pip install -e .                   # once: makes `import sim` work from any folder (else "No module named 'sim'")
+pip install -e .                   # makes `import sim` / `import controllers` work from any folder; run it
+                                   # again after a pull that changes pyproject.toml (else "No module named ...")
 ```
 
 Try it:
@@ -53,7 +54,7 @@ Every controller drives through the same `RacingEnv`
 
 ```python
 from sim import RacingEnv
-env = RacingEnv(car="numpy", track="training")   # or gymnasium.make("Racing-v0", ...)
+env = RacingEnv(car="numpy", track="training")   # car="mujoco": the MuJoCo car; or gymnasium.make("Racing-v0", ...)
 obs, info = env.reset()
 obs, reward, terminated, truncated, info = env.step([throttle, steering])
 ```
@@ -72,7 +73,7 @@ Rules everyone follows (agreed by the team, see [`CLAUDE.md`](CLAUDE.md)):
 
 GitHub runs the environment's tests on every pull request (Python 3.12 and 3.15): a **green check**
 means the shared environment still works; a **red X** means something broke (**Details** shows which
-test). Locally: `python sim/tests/test_racing.py`. Workflow: [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
+test). Locally: `python sim/tests/test_racing.py` and `python sim/tests/test_mujoco.py`. Workflow: [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
 
 ## Where to find things
 
