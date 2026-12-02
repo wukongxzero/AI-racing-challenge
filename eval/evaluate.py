@@ -32,14 +32,17 @@ def make_pure_pursuit(env, args):
     return PurePursuitDriver(env)
 
 
-def make_mpcc(env, args):
-    from eval.drivers import MPCCDriver
-    return MPCCDriver(env, speed=args.mpcc_speed, horizon=args.mpcc_horizon, substeps=args.mpcc_substeps)
+def make_mpcc(env, preset="RACE"):
+    from controllers.mpc.driver import MPCCDriver
+    from controllers.mpc import driver as d
+    from controllers.mpc.dynamic_mpcc import DynamicConfig
+    return MPCCDriver(env, DynamicConfig(**getattr(d, preset)))   # callable(obs, info), has reset()
 
 
-# TODO (Pavan): def make_ppo(env, args): model = PPO.load(...); return lambda obs, info: model.predict(obs, deterministic=True)[0]
+# TODO (Pavan):   def make_ppo(env): model = PPO.load(...); return lambda obs, info: model.predict(obs, deterministic=True)[0]
 DRIVERS = {"pure_pursuit": ("Pure Pursuit", make_pure_pursuit),
-           "mpcc": ("MPCC", make_mpcc)}
+           "mpcc": ("MPCC", make_mpcc),
+           "mpcc_robust": ("MPCC robust", lambda env: make_mpcc(env, "ROBUST"))}
 
 
 def main():
