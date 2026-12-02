@@ -1,5 +1,5 @@
 # Runs the environment tests on every pull request and every push to main.
-# A red X on a pull request means something in sim/ (or Pure Pursuit / eval) broke; click "Details" to see which test.
+# A red X on a pull request means something in sim/ (NumPy or MuJoCo car, or Pure Pursuit / eval) broke; click "Details" to see which test.
 name: tests
 
 on:
@@ -25,8 +25,10 @@ jobs:
       # Install the repo the way teammates do (pip install -e .), plus only what the sim
       # tests need (not PyTorch / Stable-Baselines3, which are large)
       - name: Install
-        run: pip install -e . casadi pygame-ce "imageio[ffmpeg]"
+        run: pip install -e . casadi pygame-ce "imageio[ffmpeg]" mujoco==4.0.1
       - name: Run sim tests
         run: python sim/tests/test_racing.py
+      - name: Run MuJoCo car tests
+        run: python sim/tests/test_mujoco.py
       - name: Run Pure Pursuit + eval tests
         run: python -m controllers.pure_pursuit.test_pure_pursuit

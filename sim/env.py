@@ -1,6 +1,6 @@
 """RacingEnv - Gymnasium-style racing environment (agreed team interface).
 
-    env = RacingEnv(car="numpy")
+    env = RacingEnv()                 # the MuJoCo car (default); RacingEnv(car="numpy") = NumPy car
     obs, info = env.reset(seed=None, options=None)
     obs, reward, terminated, truncated, info = env.step(action)  # [throttle, steering] in [-1, 1]
     action = env.to_action(accel, steer)                         # m/s^2, rad -> [-1, 1]
@@ -13,12 +13,10 @@ from __future__ import annotations
 
 import csv
 import time
-from dataclasses import replace
 
 import numpy as np
 
-from .car_interface import make_car
-from .car_numpy import CarParams
+from .car_interface import make_car, params_for
 from .track import Track, load_track
 
 try:  # Gymnasium is optional; the env works the same without it.
@@ -68,7 +66,9 @@ class RacingEnv(_Base):
     """Racing environment.
 
     Args:
-        car:            "numpy" (stand-in) or "mujoco" (later, same interface).
+        car:            "mujoco" (default: real-wheel MuJoCo car, needs `pip install mujoco`) or
+                        "numpy" (dynamic bicycle model); same interface, each with its own
+                        measured env.car_params.
         track:          "training", "hidden", or a path to a track CSV.
         off_track:      "grass"     - car slows on grass and keeps going (races);
                         "terminate" - episode ends when the car leaves the road.
@@ -80,7 +80,8 @@ class RacingEnv(_Base):
                         grip). Can also be set per episode: reset(options={"mu_scale": ...}).
         reward_fn:      optional f(info) -> float replacing the default reward.
         off_track_penalty: default-reward penalty per step spent off track.
-        car_params:     CarParams override (everyone should use the defaults).
+        car_params:     car values to override (CarParams or a dict such as env.car_params);
+                        everyone should use the defaults. Converted to the chosen car's values.
         log:            record the per-step log (turn off for fast training).
         render_mode:    None (default, no drawing - fastest), "rgb_array" (render() returns
                         a top-down picture, e.g. for Gymnasium's RecordVideo) or "human"
@@ -90,7 +91,7 @@ class RacingEnv(_Base):
     # 20 fps = one picture per 50 ms step, so recorded videos play in real time
     metadata = {"render_modes": ["human", "rgb_array"], "render_fps": 20}
 
-    def __init__(self, car="numpy", track="training", off_track="grass", max_laps=None,
+    def __init__(self, car="mujoco", track="training", off_track="grass", max_laps=None,
                  time_limit=None, lookahead=(0.5, 1.0, 1.5, 2.0, 2.5, 3.0), mu_scale=1.0,
                  reward_fn=None, off_track_penalty=1.0, car_params=None, log=True,
                  render_mode=None):
@@ -102,12 +103,13 @@ class RacingEnv(_Base):
             raise ValueError("off_track must be 'grass' or 'terminate'")
 
         self.track: Track = track if isinstance(track, Track) else load_track(track)
-        self._params = replace(car_params) if car_params is not None else CarParams()
+        # this car's defaults, with any values the caller gives (a copy: never changes theirs)
+        self._params = params_for(car, car_params)
         self._mu_base = self._params.mu
         self.mu_scale = float(mu_scale)
         self._params.mu = self._mu_base * self.mu_scale   # also applied again at every reset
         # The car sits behind a small boundary (sim/car_interface.py: reset / step / state),
-        # so the MuJoCo car drops in here without changing anything else.
+        # so each car (NumPy, MuJoCo) plugs in here without changing anything else.
         self._car = make_car(car, self._params)
         self.dt = self._params.dt
         self.off_track_mode = off_track
