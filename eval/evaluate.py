@@ -32,17 +32,23 @@ def make_pure_pursuit(env, args):
     return PurePursuitDriver(env)
 
 
-def make_mpcc(env, preset="RACE"):
+def make_mpcc(env, args=None, preset="RACE"):
     from controllers.mpc.driver import MPCCDriver
     from controllers.mpc import driver as d
     from controllers.mpc.dynamic_mpcc import DynamicConfig
-    return MPCCDriver(env, DynamicConfig(**getattr(d, preset)))   # callable(obs, info), has reset()
+    cfg = dict(getattr(d, preset))          # RACE / ROBUST preset from controllers/mpc/driver.py
+    if args is not None:                    # --mpcc-* flags override the preset only when given
+        for key in ("speed", "horizon", "substeps"):
+            value = getattr(args, f"mpcc_{key}", None)
+            if value is not None:
+                cfg[key] = value
+    return MPCCDriver(env, DynamicConfig(**cfg))   # callable(obs, info), has reset()
 
 
 # TODO (Pavan):   def make_ppo(env): model = PPO.load(...); return lambda obs, info: model.predict(obs, deterministic=True)[0]
 DRIVERS = {"pure_pursuit": ("Pure Pursuit", make_pure_pursuit),
            "mpcc": ("MPCC", make_mpcc),
-           "mpcc_robust": ("MPCC robust", lambda env: make_mpcc(env, "ROBUST"))}
+           "mpcc_robust": ("MPCC robust", lambda env, args: make_mpcc(env, args, "ROBUST"))}
 
 
 def main():
@@ -58,9 +64,9 @@ def main():
     ap.add_argument("--controllers-assume-mu", type=float, default=None,
                     help="uninformed robustness test: controllers plan with this grip (e.g. 1.0) "
                          "while the road has --mu-scale. Default: controllers are told the real grip.")
-    ap.add_argument("--mpcc-speed", type=float, default=8.0, help="MPCC speed cap (m/s)")
-    ap.add_argument("--mpcc-horizon", type=int, default=6)
-    ap.add_argument("--mpcc-substeps", type=int, default=2)
+    ap.add_argument("--mpcc-speed", type=float, default=None, help="MPCC speed cap (m/s); default: preset (8)")
+    ap.add_argument("--mpcc-horizon", type=int, default=None, help="default: preset (8)")
+    ap.add_argument("--mpcc-substeps", type=int, default=None, help="default: preset (2)")
     args = ap.parse_args()
     out = args.out if args.mu_scale == 1.0 else os.path.join(args.out, f"mu{args.mu_scale:g}")
     if args.controllers_assume_mu is not None:
