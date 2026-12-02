@@ -12,5 +12,9 @@ description = "Shared racing environment for the ROB-GY 6323 AI Racing Challenge
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.24", "gymnasium>=1.0"]   # the rest is in requirements.txt
 
-[tool.setuptools]
-packages = ["sim", "controllers", "controllers.ppo"]
+# Install every package under these folders, also ones without __init__.py (eval/,
+# controllers/mpc/) and folders added later (game/), so `import eval`, `import controllers.mpc`
+# etc. work from any folder. Re-run `pip install -e .` once after pulling this change.
+[tool.setuptools.packages.find]
+include = ["sim*", "controllers*", "eval*", "game*"]
+namespaces = true

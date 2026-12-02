@@ -2,6 +2,7 @@
 
     python sim/examples/drive_keyboard.py                  # training track, view follows the car
     python sim/examples/drive_keyboard.py --track hidden
+    python sim/examples/drive_keyboard.py --car numpy      # drive the NumPy car
     python sim/examples/drive_keyboard.py --no-assist      # start with the steering assist off
     python sim/examples/drive_keyboard.py --log human.csv  # save each attempt for the results
 
@@ -95,13 +96,14 @@ def hud(info, env, teleop, action, zoom):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--track", default="training")
+    ap.add_argument("--car", default="mujoco", choices=["mujoco", "numpy"])
     ap.add_argument("--no-assist", action="store_true", help="start with the steering assist off")
     ap.add_argument("--log", default=None, help="save every attempt, e.g. --log human.csv")
     ap.add_argument("--seconds", type=float, default=None, help="quit after this many seconds")
     args = ap.parse_args()
 
     import pygame
-    env = RacingEnv(track=args.track, off_track="grass")
+    env = RacingEnv(car=args.car, track=args.track, off_track="grass")
     p = env.car_params
     view = TopDownView(env.track, car_length=p["length"], car_width=p["width"], zoom=CLOSE_UP,
                        caption="RacingEnv - arrow keys to drive")
