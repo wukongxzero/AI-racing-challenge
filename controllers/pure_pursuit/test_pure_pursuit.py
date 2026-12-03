@@ -34,7 +34,8 @@ def test_steers_toward_goal():
 
 def test_clean_laps_both_tracks():
     # Pinned to the NumPy car (the default is now the MuJoCo car): this checks the recorded
-    # NumPy-car result. On the MuJoCo car Pure Pursuit leaves the road on the hidden track.
+    # NumPy-car result (unchanged by the friction-circle fix: the NumPy car has
+    # grip_shared=False). MuJoCo-car laps are checked in test_clean_laps_mujoco.
     for track, max_time in (("training", 26.0), ("hidden", 21.0)):
         env = RacingEnv(car="numpy", track=track, max_laps=2, time_limit=80.0)
         pp = PurePursuit(env)
@@ -43,6 +44,31 @@ def test_clean_laps_both_tracks():
         assert m["laps_completed"] == 2, (track, m)
         assert m["off_track_events"] == 0, (track, m)
         assert m["best_lap"] < max_time, (track, m["best_lap"])
+
+
+def test_friction_circle_profile_mujoco():
+    # MuJoCo car: braking/accelerating and cornering share grip, so the plan must keep
+    # sqrt(a_x^2 + a_y^2) within the budget everywhere (the old plan reached ~1.1x on the
+    # hidden track, which is why the car slid off there).
+    for track in ("training", "hidden"):
+        env = RacingEnv(car="mujoco", track=track)
+        pp = PurePursuit(env)
+        assert pp.use_fc, "MuJoCo car reports grip_shared=True"
+        v, k, ds = pp.prof_v, pp.prof_kappa, pp._ds
+        ax = (np.roll(v, -1) ** 2 - v ** 2) / (2 * ds)
+        ay = v ** 2 * np.abs(k)
+        assert np.hypot(ax, ay).max() <= 1.02 * pp._a_tot, track
+
+
+def test_clean_laps_mujoco():
+    # The Dec 3 fix: Pure Pursuit must stay on the road on the MuJoCo car, hidden track too.
+    for track in ("training", "hidden"):
+        env = RacingEnv(car="mujoco", track=track, max_laps=2, time_limit=80.0)
+        pp = PurePursuit(env)
+        r = run_episode(env, lambda obs, info: pp(info), name="Pure Pursuit")
+        m = r["metrics"]
+        assert m["laps_completed"] == 2, (track, m)
+        assert m["off_track_events"] == 0, (track, m)
 
 
 def test_metrics_counts_events():

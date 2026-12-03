@@ -31,6 +31,14 @@ $K$ = `car_params["understeer_gradient"]`.
 2. backward pass so the car can brake in time: $v_i \le \sqrt{v_{i+1}^2 + 2 b\,\Delta s}$;
 3. forward pass for the motor limit: $v_{i+1} \le \sqrt{v_i^2 + 2 a\,\Delta s}$.
 
+**Friction circle (MuJoCo car).** On the MuJoCo car braking/accelerating and cornering share
+the tires' grip (`car_params["grip_shared"] = True`): $\sqrt{a_x^2 + a_y^2} \le a_{tot}$. Steps 2
+and 3 then only use what cornering leaves over, $a_{x,avail} = \sqrt{a_{tot}^2 - (v^2|\kappa|)^2}$
+(capped by the brake / motor), and the live acceleration command is capped the same way using
+the measured $a_y = v_x r$. Without it the plan asked for ~1.1× the car's total grip at corner
+entry on 18 % of the hidden track, and the car slid off. The NumPy car has `grip_shared = False`,
+so its results are unchanged. Override with `friction_circle=True/False`.
+
 A P-controller with feed-forward tracks the profile slightly ahead of the car (0.3 s preview):
 $a = k_p (v_{ref} - v) + v_{ref}\, dv_{ref}/ds$.
 
