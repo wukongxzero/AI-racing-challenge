@@ -61,3 +61,44 @@ python -m controllers.ppo.evaluate runs/ppo/dr_s1 --track hidden --mu-scale 1.0 
 
 Models (`runs/`) and videos (`*.mp4`) are not in git; videos are in the team Drive folder
 "AI Racing – PPO videos (2026-11-23)".
+
+---
+
+# MuJoCo car: friction-randomized PPO retrained (5 seeds, 2026-12-02)
+
+The team's final table uses the MuJoCo car (PR #10), so the friction-randomized policy was
+retrained on it with the same settings as `dr_s*`: `--car mujoco --mu-range 0.6 1.0`, 1M steps,
+8 envs, seeds 0–4 (`dr_s<seed>_mj`). About 8.5 min per run alone, ~20 min for two in parallel
+(16-core CPU). Evaluation as above (3 laps, standing start, deterministic, `best/`), with
+`--car mujoco`. Per-run numbers: `eval_results_2026-12-02_mujoco.csv`.
+
+| Condition | Friction-randomized PPO, MuJoCo car (5 seeds) |
+|---|---|
+| Training track, μ 1.0 | 5/5 clean, 5/5 finished, 19.48 ± 0.17 s, 0.0 off-track per run |
+| Training track, μ 0.7 | 2/5 clean, 5/5 finished, 22.76 ± 0.26 s, 1.0 off-track per run |
+| Hidden track, μ 1.0 | 5/5 clean, 5/5 finished, 15.32 ± 0.14 s, 0.0 off-track per run |
+| Hidden track, μ 0.7 | 4/5 clean, 5/5 finished, 18.42 ± 0.18 s, 0.4 off-track per run |
+
+Per seed (mean lap time s / off-track events):
+
+| Run | Train μ 1.0 | Train μ 0.7 | Hidden μ 1.0 | Hidden μ 0.7 |
+|---|---|---|---|---|
+| `dr_s0_mj` (seed 0) | 19.39 / 0 | 22.76 / 0 | 15.24 / 0 | 18.34 / 0 |
+| `dr_s1_mj` (seed 1) | 19.32 / 0 | 22.87 / 3 | 15.26 / 0 | 18.67 / 2 |
+| `dr_s2_mj` (seed 2) | 19.36 / 0 | 22.34 / 0 | 15.22 / 0 | 18.22 / 0 |
+| `dr_s3_mj` (seed 3) | 19.56 / 0 | 22.80 / 1 | 15.31 / 0 | 18.34 / 0 |
+| `dr_s4_mj` (seed 4) | 19.74 / 0 | 23.05 / 1 | 15.56 / 0 | 18.52 / 0 |
+
+**Reading it**
+- Normal grip: every seed laps both tracks cleanly, about 1.5 s faster than on the NumPy car
+  (the MuJoCo car has more grip: `a_lat_max` 8.74 vs 7.86 m/s²).
+- 30 % less grip: robustness is similar to the NumPy car (NumPy: 4/5 and 3/5 clean). **Seed 1
+  is the weakest of the five** at μ 0.7, so it should not be used as the "representative" seed
+  on this car; report mean ± std over the seeds.
+- Sim-to-sim check: `dr_s1_mj` driven on the NumPy car finishes 3 laps with 0 clean laps and 18
+  off-track events (34.90 s best lap), against 3/3 clean (19.06 s) on MuJoCo. The policy has
+  learned the MuJoCo car's dynamics; a model trained on one simulator does not transfer for free.
+
+Reproduce one run: `python -m controllers.ppo.train --run-name dr_s1_mj --car mujoco --mu-range 0.6 1.0 --seed 1`
+and `python -m controllers.ppo.evaluate runs/ppo/dr_s1_mj --car mujoco --track hidden --mu-scale 0.7`.
+Needs `mujoco==4.0.1` (`requirements.txt`).
