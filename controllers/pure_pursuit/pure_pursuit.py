@@ -120,12 +120,18 @@ class PurePursuit:
         for _ in range(2):
             for i in range(n - 1, -1, -1):
                 vn = v[(i + 1) % n]
-                bi = self.long_avail(vn, max(abs(kappa[i]), abs(kappa[(i + 1) % n])), b)
-                v[i] = min(v[i], math.sqrt(vn ** 2 + 2.0 * bi * ds))
+                kmax = max(abs(kappa[i]), abs(kappa[(i + 1) % n]))
+                vi = math.sqrt(vn ** 2 + 2.0 * self.long_avail(vn, kmax, b) * ds)
+                for _ in range(4):   # grip used sideways depends on the faster (entry) speed
+                    vi = min(vi, math.sqrt(vn ** 2 + 2.0 * self.long_avail(vi, kmax, b) * ds))
+                v[i] = min(v[i], vi)
         for _ in range(2):
             for i in range(n):
-                ai = self.long_avail(v[i], max(abs(kappa[i]), abs(kappa[(i + 1) % n])), a)
-                v[(i + 1) % n] = min(v[(i + 1) % n], math.sqrt(v[i] ** 2 + 2.0 * ai * ds))
+                kmax = max(abs(kappa[i]), abs(kappa[(i + 1) % n]))
+                vj = math.sqrt(v[i] ** 2 + 2.0 * self.long_avail(v[i], kmax, a) * ds)
+                for _ in range(4):   # ... and on the faster (exit) speed when speeding up
+                    vj = min(vj, math.sqrt(v[i] ** 2 + 2.0 * self.long_avail(vj, kmax, a) * ds))
+                v[(i + 1) % n] = min(v[(i + 1) % n], vj)
         self.prof_s, self.prof_v, self.prof_kappa, self._ds = s, v, kappa, ds
 
     def long_avail(self, v, kappa, cap):
