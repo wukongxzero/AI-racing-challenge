@@ -72,7 +72,7 @@ def main():
                     help="uninformed robustness test: controllers plan with this grip (e.g. 1.0) "
                          "while the road has --mu-scale. Default: controllers are told the real grip.")
    
-    ap.add_argument("--bestmodel",default= "runs/ppo/dr_s0_mj")
+    ap.add_argument("--bestmodel",default= "runs/ppo/dr_s2_mj")
     ap.add_argument("--mpcc-speed", type=float, default=None, help="MPCC speed cap (m/s); default: preset (8)")
     ap.add_argument("--mpcc-horizon", type=int, default=None, help="default: preset (8)")
     ap.add_argument("--mpcc-substeps", type=int, default=None, help="default: preset (2)")
