@@ -1,0 +1,39 @@
+{
+  "run_name": "dr_s2_mj",
+  "timesteps": 1000000.0,
+  "n_envs": 8,
+  "seed": 2,
+  "track": "training",
+  "car": "mujoco",
+  "reward": "full",
+  "w_prog": null,
+  "w_c": null,
+  "w_psi": null,
+  "w_du": null,
+  "w_time": null,
+  "r_crash": null,
+  "mu_scale": 1.0,
+  "lr": 0.0003,
+  "n_steps": 2048,
+  "batch_size": 64,
+  "n_epochs": 10,
+  "gamma": 0.99,
+  "gae_lambda": 0.95,
+  "clip_range": 0.2,
+  "ent_coef": 0.0,
+  "eval_every": 50000,
+  "checkpoint_every": 100000,
+  "resume": null,
+  "mu_range": [
+    0.6,
+    1.0
+  ],
+  "reward_weights": {
+    "w_prog": 1.0,
+    "w_c": 0.05,
+    "w_psi": 0.05,
+    "w_du": 0.05,
+    "w_time": 0.01,
+    "r_crash": 10.0
+  }
+}
