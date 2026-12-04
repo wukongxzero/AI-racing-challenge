@@ -116,6 +116,10 @@ directly. `reward` is for PPO; Pavan owns its design.
   `steer_assist=False` turns it off). A braking assist (also ON by default; casual
   players don't brake) cuts the gas or brakes when the car is too fast for a corner within 8 m. All of these only make the human's input gentler,
   never stronger than what the controllers can command.
+  **Gamepad mode (Dec 3, optional):** `drive_keyboard.py --input gamepad` (`sim/gamepad.py`):
+  Xbox or PlayStation pad, analog steering (left stick) and analog gas/brake (triggers),
+  same assists and limiter. Keyboard stays the default. Report which input the human used:
+  a pad gives analog commands like the controllers, the keyboard on/off ones.
 
 ### 5.3 Observations / car state
 - Car state: position, heading, forward and sideways speed, yaw rate, current steering angle.
@@ -358,3 +362,4 @@ identification by least squares (fitting the bicycle model) and the model-mismat
 | Nov 30 | New tools: `python -m sim.measure_car` (handling numbers of either car), `python -m sim.fit_model` (bicycle-model fit to the MuJoCo car); `sim.car_casadi` docstring states which car it matches exactly | Berinay (model), report | No – message drafted |
 | Nov 30 | `pyproject.toml` installs every package under `sim/`, `controllers/`, `eval/`, `game/` (PR #11; `import eval` failed outside the repo root); no `__init__.py` added to anyone's folder | Anyone importing `eval` from other folders (`pip install -e .` once) | No – message drafted |
 | Nov 30 | **Default car of the environment is the MuJoCo car**: `RacingEnv()` / `gym.make("Racing-v0")` use `car="mujoco"`; `car="numpy"` still gives the NumPy car (unchanged, fallback). Teammates' scripts that name the car keep `numpy` until each owner switches them: `eval/evaluate.py --car` and `eval/drivers.py` (Nathaly); `controllers/ppo/train.py` / `evaluate.py --car` and `make_env` (Pavan); `controllers/mpc/run_racing_env.py`, `run_dynamic_mpcc.py`, `benchmark_mpcc.py`, `benchmark_high_speed.py` (Berinay). Scripts that don't name a car use the MuJoCo car now (Pure Pursuit `run.py`, `tune.py`). Tests that check NumPy-car results pinned to `car="numpy"`: `sim/tests/test_racing.py` and Pure Pursuit's clean-laps test (one line) | Everyone (`mujoco` must be installed; each owner switches their scripts when ready, e.g. PPO after retraining) | No – message drafted |
+| Dec 3 | Gamepad input mode for the human (team confirmed): `sim/gamepad.py` (`GamepadTeleop`, reuses `KeyboardTeleop`'s assists; Xbox/PlayStation button layouts), `drive_keyboard.py --input gamepad` (+ `--show-axes`, axis flags); keyboard default unchanged. Tests `sim/tests/test_gamepad.py` (no pad needed) | Nathaly (game / human mode, results: report input device), anyone driving | Yes (confirmed before adding) |
