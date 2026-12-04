@@ -45,10 +45,17 @@ def make_mpcc(env, args=None, preset="RACE"):
     return MPCCDriver(env, DynamicConfig(**cfg))   # callable(obs, info), has reset()
 
 
-# TODO (Pavan):   def make_ppo(env): model = PPO.load(...); return lambda obs, info: model.predict(obs, deterministic=True)[0]
-DRIVERS = {"pure_pursuit": ("Pure Pursuit", make_pure_pursuit),
-           "mpcc": ("MPCC", make_mpcc),
-           "mpcc_robust": ("MPCC robust", lambda env, args: make_mpcc(env, args, "ROBUST"))}
+def make_ppo(env,args): 
+    from controllers.ppo.driver import PPODriver
+    driver = PPODriver(args.bestmodel)
+    return lambda obs, info: driver(info)
+DRIVERS = {
+    "pure_pursuit": ("Pure Pursuit", make_pure_pursuit),
+    "mpcc": ("MPCC", make_mpcc),
+    "mpcc_robust": ("MPCC robust", lambda env, args: make_mpcc(env, args, "ROBUST")),
+    "ppo": ("PPO", make_ppo),
+}
+
 
 
 def main():
@@ -64,6 +71,8 @@ def main():
     ap.add_argument("--controllers-assume-mu", type=float, default=None,
                     help="uninformed robustness test: controllers plan with this grip (e.g. 1.0) "
                          "while the road has --mu-scale. Default: controllers are told the real grip.")
+   
+    ap.add_argument("--bestmodel",default= "runs/ppo/dr_s2_mj")
     ap.add_argument("--mpcc-speed", type=float, default=None, help="MPCC speed cap (m/s); default: preset (8)")
     ap.add_argument("--mpcc-horizon", type=int, default=None, help="default: preset (8)")
     ap.add_argument("--mpcc-substeps", type=int, default=None, help="default: preset (2)")
