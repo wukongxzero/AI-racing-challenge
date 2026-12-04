@@ -6,6 +6,8 @@ The simulator imposes a steering slew limit and uses a low-speed blend; this
 controller constrains steering targets and hands off to kinematic MPCC below
 1.5 m/s. Local reference boundaries are linearized once per control cycle.
 """
+import shutil
+import warnings
 from dataclasses import dataclass
 import numpy as np
 import casadi as ca
@@ -32,6 +34,8 @@ class DynamicConfig:
     expand: bool = True           # CasADi SX expansion: same problem, faster solves
     max_cpu_time: float = 0.0     # s, IPOPT time cap per solve (0 = none)
     soft_bounds: bool = True      # road edges / top speed as penalised (slack) constraints
+    ipopt_extra: dict = None      # extra IPOPT options, e.g. {'mu_init': 1e-3}
+    jit: bool = False             # compile the NLP functions to C (needs a C compiler)
 
 
 class DynamicMPCC:
@@ -108,9 +112,17 @@ class DynamicMPCC:
         ipopt = {}
         if self.cfg.max_cpu_time > 0:
             ipopt['max_cpu_time'] = self.cfg.max_cpu_time
-        opt.solver('ipopt', {'print_time':False, 'expand':self.cfg.expand}, {**ipopt, 'print_level':0, 'sb':'yes',
-                   'max_iter':self.cfg.iterations, 'tol':1e-4, 'acceptable_tol':2e-3,
-                   'warm_start_init_point':'yes' if self.cfg.dual_warm_start else 'no'})
+        ipopt.update(self.cfg.ipopt_extra or {})
+        plugin = {'print_time':False, 'expand':self.cfg.expand}
+        use_jit = self.cfg.jit and shutil.which('gcc') is not None  # CasADi's shell compiler calls gcc
+        if self.cfg.jit and not use_jit:
+            warnings.warn("MPCC: jit=True but no 'gcc' on PATH, running the solver uncompiled (slower)")
+        if use_jit:
+            plugin.update(jit=True, compiler='shell', jit_options={'flags': ['-O2'], 'verbose': False})
+        ipopt = {'print_level':0, 'sb':'yes',
+                 'max_iter':self.cfg.iterations, 'tol':1e-4, 'acceptable_tol':2e-3,
+                 'warm_start_init_point':'yes' if self.cfg.dual_warm_start else 'no', **ipopt}
+        opt.solver('ipopt', plugin, ipopt)
         self.opti, self.X, self.U, self.x0, self.steer_now, self.ref = opt,X,U,x0,steer_now,ref
         self.guess_x = None
         self.guess_u = None
