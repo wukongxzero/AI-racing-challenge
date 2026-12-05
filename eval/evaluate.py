@@ -74,7 +74,7 @@ def main():
     ap.add_argument("--laps", type=int, default=3)
     ap.add_argument("--time-limit", type=float, default=180.0)
     ap.add_argument("--mu-scale", type=float, default=1.0)
-    ap.add_argument("--car", default="numpy")
+    ap.add_argument("--car", default="mujoco")
     ap.add_argument("--out", default="results")
     ap.add_argument("--plots-only", action="store_true")
     ap.add_argument("--controllers-assume-mu", type=float, default=None,
