@@ -26,6 +26,8 @@ Metrics (all from the env's per-step log and lap log, see sim/README.md "Logging
     throttle_rate_rms            same for throttle
     steer_reversals_per_s        sign changes of the steering rate (wiggle / chatter)
     compute_ms_mean, compute_ms_max   time per controller call (ms)
+    compute_ms_p95, compute_ms_p99    95th / 99th percentile of the controller call time (ms)
+    deadline_misses              calls that took longer than one control step (env.dt)
 """
 from __future__ import annotations
 
@@ -37,11 +39,16 @@ import time
 import numpy as np
 
 
-def run_episode(env, policy, name="controller", seed=0, reset_options=None, on_step=None):
+def run_episode(env, policy, name="controller", seed=0, reset_options=None, on_step=None,
+                realtime=False):
     """Run one episode to the end (env's max_laps or time_limit) and measure it.
 
     Returns {"name", "track", "log", "lap_log", "compute_s", "metrics"}.
     on_step(info) is called after every step (for live viewers); return False to stop.
+    realtime=True: the simulator does not wait for the controller. A call that takes longer
+    than one control step (env.dt) misses its deadline: the car keeps the previous command
+    for that step, and the late answer is used from the next step on. (Default False =
+    lockstep, the simulator waits, as in training.)
     """
     if env.max_laps is None and env.time_limit is None:
         raise ValueError("give the env max_laps or time_limit, or the episode never ends")
@@ -50,10 +57,19 @@ def run_episode(env, policy, name="controller", seed=0, reset_options=None, on_s
         policy.reset()
     compute = []
     terminated = truncated = False
+    applied = np.zeros(2)          # command the car holds (realtime mode, before the first answer)
+    late = None                    # an answer that arrived after its deadline
     while not (terminated or truncated):
-        t0 = time.perf_counter()
-        action = policy(obs, info)
-        compute.append(time.perf_counter() - t0)
+        if late is not None:       # realtime: the late answer is applied now, no new call
+            action, late = late, None
+            compute.append(np.nan)      # no controller call this step
+        else:
+            t0 = time.perf_counter()
+            action = policy(obs, info)
+            compute.append(time.perf_counter() - t0)
+            if realtime and compute[-1] > env.dt:
+                action, late = applied, action
+        applied = np.asarray(action, dtype=float)
         obs, reward, terminated, truncated, info = env.step(action)
         if on_step is not None and on_step(info) is False:
             break
@@ -61,6 +77,7 @@ def run_episode(env, policy, name="controller", seed=0, reset_options=None, on_s
     lap_log = [dict(l) for l in env.lap_log]
     metrics = compute_metrics(log, lap_log, dt=env.dt, laps_asked=env.max_laps,
                               compute_s=np.asarray(compute))
+    metrics["realtime"] = bool(realtime)
     metrics.update({"truncated": bool(truncated), "terminated": bool(terminated),
                     "mu_scale": float(env.mu_scale)})
     return {"name": name, "track": env.track.name, "log": log, "lap_log": lap_log,
@@ -99,8 +116,11 @@ def compute_metrics(log, lap_log, dt=0.05, laps_asked=None, compute_s=None):
         "duration_s": duration,
     }
     if compute_s is not None and len(compute_s):
-        m["compute_ms_mean"] = float(np.mean(compute_s) * 1e3)
-        m["compute_ms_max"] = float(np.max(compute_s) * 1e3)
+        m["compute_ms_mean"] = float(np.nanmean(compute_s) * 1e3)
+        m["compute_ms_max"] = float(np.nanmax(compute_s) * 1e3)
+        m["compute_ms_p95"] = float(np.nanpercentile(compute_s, 95) * 1e3)
+        m["compute_ms_p99"] = float(np.nanpercentile(compute_s, 99) * 1e3)
+        m["deadline_misses"] = int(np.sum(np.asarray(compute_s) > dt))
     return m
 
 
@@ -137,7 +157,8 @@ def slug(name):
 
 
 def format_table(results, keys=("best_lap", "mean_lap", "completion", "clean_laps", "off_track_events",
-                                "max_abs_e_c", "mean_speed", "steer_rate_rms", "compute_ms_mean")):
+                                "max_abs_e_c", "mean_speed", "steer_rate_rms", "compute_ms_mean",
+                                "compute_ms_p95", "compute_ms_max", "deadline_misses")):
     """Plain-text (Markdown) table of metrics, one row per result."""
     head = "| controller | track | " + " | ".join(keys) + " |"
     lines = [head, "|" + "---|" * (len(keys) + 2)]
