@@ -7,6 +7,8 @@ From the repository root:
     python -m eval.evaluate --drivers pure_pursuit --tracks training --laps 5
     python -m eval.evaluate --mu-scale 0.7                   # robustness: 30 % less grip, controllers told
     python -m eval.evaluate --mu-scale 0.7 --controllers-assume-mu 1.0   # ... controllers NOT told
+    python -m eval.evaluate --drivers mppi                   # MPPI baseline
+    python -m eval.evaluate --lockstep                       # let the sim wait for slow controllers
     python -m eval.evaluate --plots-only                     # re-plot from saved results/
 
 Outputs go to results/ (git-ignored; --mu-scale runs go to results/mu<value>/,
@@ -45,6 +47,12 @@ def make_mpcc(env, args=None, preset="RACE"):
     return MPCCDriver(env, DynamicConfig(**cfg))   # callable(obs, info), has reset()
 
 
+def make_mppi(env, args):
+    from controllers.mppi.mppi import MPPIDriver
+    over = {} if getattr(args, "mppi_samples", None) is None else {"samples": args.mppi_samples}
+    return MPPIDriver(env, **over)                # callable(obs, info), has reset()
+
+
 def make_ppo(env,args): 
     from controllers.ppo.driver import PPODriver
     driver = PPODriver(args.bestmodel)
@@ -53,6 +61,7 @@ DRIVERS = {
     "pure_pursuit": ("Pure Pursuit", make_pure_pursuit),
     "mpcc": ("MPCC", make_mpcc),
     "mpcc_robust": ("MPCC robust", lambda env, args: make_mpcc(env, args, "ROBUST")),
+    "mppi": ("MPPI", make_mppi),
     "ppo": ("PPO", make_ppo),
 }
 
@@ -73,6 +82,10 @@ def main():
                          "while the road has --mu-scale. Default: controllers are told the real grip.")
    
     ap.add_argument("--bestmodel",default= "runs/ppo/dr_s2_mj")
+    ap.add_argument("--lockstep", action="store_true",
+                    help="simulator waits for slow controller calls (training-style). Default: "
+                         "real time, a call slower than one control step misses its deadline")
+    ap.add_argument("--mppi-samples", type=int, default=None, help="MPPI rollouts per step (default 512)")
     ap.add_argument("--mpcc-speed", type=float, default=None, help="MPCC speed cap (m/s); default: preset (8)")
     ap.add_argument("--mpcc-horizon", type=int, default=None, help="default: preset (8)")
     ap.add_argument("--mpcc-substeps", type=int, default=None, help="default: preset (2)")
@@ -97,7 +110,7 @@ def main():
                     from eval.drivers import AssumedGrip
                     plan_env = AssumedGrip(env, args.controllers_assume_mu, car=args.car)
                 policy = make(plan_env, args)
-                r = run_episode(env, policy, name=name, seed=0)
+                r = run_episode(env, policy, name=name, seed=0, realtime=not args.lockstep)
                 r["controller"] = getattr(policy, "controller", None)
                 r["metrics"].update(getattr(policy, "stats", {}))
                 r["metrics"].update({f"setting_{k}": v for k, v in getattr(policy, "settings", {}).items()})
