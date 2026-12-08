@@ -45,6 +45,18 @@ python -m eval.evaluate --mu-scale 0.7 --controllers-assume-mu 1.0  # low grip, 
 python -m eval.race --drivers mpcc ppo mpcc_robust pure_pursuit mppi --track hidden   # watch the race
 ```
 
+## Racing lines
+
+Each controller's best lap on the **hidden track**, coloured by speed (dark = fast). Left: normal grip. Right: 30 % less grip, controllers not told; MPCC and MPCC robust run wide at the first corner and stop there; Pure Pursuit keeps its speed, spins out and wanders across the grass; PPO and MPPI complete the lap. All 30 maps (both tracks, 3 grip conditions): [`docs/eval/2026-12-08/`](docs/eval/2026-12-08/README.md#5-racing-lines-coloured-by-speed-speed-maps).
+
+| Controller | Normal grip | 30 % less grip, not told |
+|---|---|---|
+| MPCC | <img src="docs/eval/2026-12-08/speedmaps/mu1.0/speedmap_mpcc_hidden.png" width="380"> | <img src="docs/eval/2026-12-08/speedmaps/mu0.7_not_told/speedmap_mpcc_hidden.png" width="380"> |
+| PPO | <img src="docs/eval/2026-12-08/speedmaps/mu1.0/speedmap_ppo_hidden.png" width="380"> | <img src="docs/eval/2026-12-08/speedmaps/mu0.7_not_told/speedmap_ppo_hidden.png" width="380"> |
+| MPCC robust | <img src="docs/eval/2026-12-08/speedmaps/mu1.0/speedmap_mpcc_robust_hidden.png" width="380"> | <img src="docs/eval/2026-12-08/speedmaps/mu0.7_not_told/speedmap_mpcc_robust_hidden.png" width="380"> |
+| Pure Pursuit | <img src="docs/eval/2026-12-08/speedmaps/mu1.0/speedmap_pure_pursuit_hidden.png" width="380"> | <img src="docs/eval/2026-12-08/speedmaps/mu0.7_not_told/speedmap_pure_pursuit_hidden.png" width="380"> |
+| MPPI | <img src="docs/eval/2026-12-08/speedmaps/mu1.0/speedmap_mppi_hidden.png" width="380"> | <img src="docs/eval/2026-12-08/speedmaps/mu0.7_not_told/speedmap_mppi_hidden.png" width="380"> |
+
 ## Race videos
 
 One lap from a standing start per video, so times are about 0.8 s slower than the best laps above. MPCC uses horizon 8, the same as the evaluation. Each GIF links to a full-quality MP4 (0.1–1 MB).
