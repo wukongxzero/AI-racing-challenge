@@ -76,6 +76,43 @@ All controllers, both tracks, 3 laps each from a standing start, MuJoCo car, 20 
 
 Identical to run 1 to 0.01 s: on this machine no controller misses its 50 ms deadline, so lap times do not depend on computer speed. Small differences seen between machines (e.g. PPO's mean lap at μ 0.7 of 22.25 s on the team's 12-05 run vs 22.34 s here) come from floating-point differences between machines and library versions, and from comparing best lap vs mean lap vs lap 1.
 
+## 5. Racing lines coloured by speed (speed maps)
+
+Best lap of each controller (dark = fast, light = slow; the black bar is the start line). A driver that does not finish shows how far it got. Files: [`speedmaps/`](speedmaps/).
+
+### Normal grip (μ 1.0)
+From `python -m eval.evaluate`.
+
+| Controller | Training track | Hidden track |
+|---|---|---|
+| MPCC | <img src="speedmaps/mu1.0/speedmap_mpcc_training.png" width="380"> | <img src="speedmaps/mu1.0/speedmap_mpcc_hidden.png" width="380"> |
+| PPO | <img src="speedmaps/mu1.0/speedmap_ppo_training.png" width="380"> | <img src="speedmaps/mu1.0/speedmap_ppo_hidden.png" width="380"> |
+| MPCC robust | <img src="speedmaps/mu1.0/speedmap_mpcc_robust_training.png" width="380"> | <img src="speedmaps/mu1.0/speedmap_mpcc_robust_hidden.png" width="380"> |
+| Pure Pursuit | <img src="speedmaps/mu1.0/speedmap_pure_pursuit_training.png" width="380"> | <img src="speedmaps/mu1.0/speedmap_pure_pursuit_hidden.png" width="380"> |
+| MPPI | <img src="speedmaps/mu1.0/speedmap_mppi_training.png" width="380"> | <img src="speedmaps/mu1.0/speedmap_mppi_hidden.png" width="380"> |
+
+### 30 % less grip, controllers told (μ 0.7)
+From `python -m eval.evaluate --mu-scale 0.7`.
+
+| Controller | Training track | Hidden track |
+|---|---|---|
+| MPCC | <img src="speedmaps/mu0.7_told/speedmap_mpcc_training.png" width="380"> | <img src="speedmaps/mu0.7_told/speedmap_mpcc_hidden.png" width="380"> |
+| PPO | <img src="speedmaps/mu0.7_told/speedmap_ppo_training.png" width="380"> | <img src="speedmaps/mu0.7_told/speedmap_ppo_hidden.png" width="380"> |
+| MPCC robust | <img src="speedmaps/mu0.7_told/speedmap_mpcc_robust_training.png" width="380"> | <img src="speedmaps/mu0.7_told/speedmap_mpcc_robust_hidden.png" width="380"> |
+| Pure Pursuit | <img src="speedmaps/mu0.7_told/speedmap_pure_pursuit_training.png" width="380"> | <img src="speedmaps/mu0.7_told/speedmap_pure_pursuit_hidden.png" width="380"> |
+| MPPI | <img src="speedmaps/mu0.7_told/speedmap_mppi_training.png" width="380"> | <img src="speedmaps/mu0.7_told/speedmap_mppi_hidden.png" width="380"> |
+
+### 30 % less grip, controllers NOT told (μ 0.7, models assume 1.0)
+From `python -m eval.evaluate --mu-scale 0.7 --controllers-assume-mu 1.0`.
+
+| Controller | Training track | Hidden track |
+|---|---|---|
+| MPCC | <img src="speedmaps/mu0.7_not_told/speedmap_mpcc_training.png" width="380"> | <img src="speedmaps/mu0.7_not_told/speedmap_mpcc_hidden.png" width="380"> |
+| PPO | <img src="speedmaps/mu0.7_not_told/speedmap_ppo_training.png" width="380"> | <img src="speedmaps/mu0.7_not_told/speedmap_ppo_hidden.png" width="380"> |
+| MPCC robust | <img src="speedmaps/mu0.7_not_told/speedmap_mpcc_robust_training.png" width="380"> | <img src="speedmaps/mu0.7_not_told/speedmap_mpcc_robust_hidden.png" width="380"> |
+| Pure Pursuit | <img src="speedmaps/mu0.7_not_told/speedmap_pure_pursuit_training.png" width="380"> | <img src="speedmaps/mu0.7_not_told/speedmap_pure_pursuit_hidden.png" width="380"> |
+| MPPI | <img src="speedmaps/mu0.7_not_told/speedmap_mppi_training.png" width="380"> | <img src="speedmaps/mu0.7_not_told/speedmap_mppi_hidden.png" width="380"> |
+
 ## Notes
 - PPO model: `runs/ppo/dr_s2_mj` (friction randomized 0.6–1.0 in training). It never receives μ, so told and not told give the same result.
 - MPCC's low-grip result depends on its horizon. These evaluations use the preset (8 steps); `eval.race` defaults to 6. Race videos in `docs/media/` were recorded with `--mpcc-horizon 8` to match (except the two older `race_hidden_*.gif`, horizon 6).
