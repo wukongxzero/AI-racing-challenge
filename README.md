@@ -7,6 +7,42 @@ MPCC (model predictive contouring control), a PPO agent (reinforcement learning)
 keyboard. Car, track and limits are identical for everyone, so differences in results come from the
 controllers alone. The simulator doubles as a Pygame game.
 
+## Results
+
+**Normal grip, hidden track** (none of the controllers was tuned or trained on it): all five drivers as ghost cars, one lap from a standing start.
+
+![Five controllers racing the hidden track](docs/media/race_hidden_mu1.0.gif)
+
+| Controller | Training track best lap | Hidden track best lap | Off-track | Compute per step (mean) |
+|---|---|---|---|---|
+| MPCC | **17.44 s** | **14.08 s** | 0 | ~5–6 ms |
+| PPO | 19.05 s | 14.89 s | 0 | **0.15 ms** |
+| MPCC robust | 19.84 s | 15.69 s | 0 | ~4–5 ms |
+| Pure Pursuit | 21.40 s | 17.42 s | 0 | 0.03 ms |
+| MPPI | 22.41 s | 17.64 s | 0 | 1.5 ms |
+
+MuJoCo car, 3 laps per run, 20 Hz control, 0 missed deadlines (`python -m eval.evaluate`, re-run 2026-12-07).
+
+**30 % less grip, controllers not told** (μ 0.7, models still assume 1.0): MPCC and Pure Pursuit leave the road; PPO, trained with friction randomized between 0.6 and 1.0, finishes.
+
+![Low-grip race: MPCC and Pure Pursuit go off, PPO finishes](docs/media/race_hidden_mu0.7_not_told.gif)
+
+| μ 0.7, not told | Training track | Hidden track |
+|---|---|---|
+| PPO (randomized friction) | finishes, best lap 22.1 s | finishes, best lap 18.0 s |
+| PPO without randomization (3 seeds) | 0/3 clean | 0/3 clean |
+| MPCC | did not finish | did not finish |
+| Pure Pursuit | did not finish | did not finish |
+
+**Takeaway:** MPCC is fastest when its model is right; PPO trained with randomized friction is robust when the model is wrong, and the randomization is what makes the difference (without it PPO fails like MPCC). PPO is robust inside its training range (μ 0.6–1.0), not beyond it.
+
+Reproduce:
+```bash
+python -m eval.evaluate                                              # full table
+python -m eval.evaluate --mu-scale 0.7 --controllers-assume-mu 1.0  # low grip, not told
+python -m eval.race --drivers mpcc ppo mpcc_robust pure_pursuit mppi --track hidden   # watch the race
+```
+
 ## Team
 
 | Member | Name | Area |
