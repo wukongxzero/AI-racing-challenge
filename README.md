@@ -11,7 +11,7 @@ controllers alone. The simulator doubles as a Pygame game.
 
 **Normal grip, hidden track** (none of the controllers was tuned or trained on it): all five drivers as ghost cars, one lap from a standing start.
 
-![Five controllers racing the hidden track](docs/media/race_hidden_mu1.0.gif)
+![Five controllers racing the hidden track](docs/media/race_2_all_hidden_mu1.0.gif)
 
 | Controller | Training track best lap | Hidden track best lap | Off-track | Compute per step (mean) |
 |---|---|---|---|---|
@@ -21,17 +21,19 @@ controllers alone. The simulator doubles as a Pygame game.
 | Pure Pursuit | 21.40 s | 17.42 s | 0 | 0.03 ms |
 | MPPI | 22.41 s | 17.64 s | 0 | 1.5 ms |
 
-MuJoCo car, 3 laps per run, 20 Hz control, 0 missed deadlines (`python -m eval.evaluate`, re-run 2026-12-07).
+MuJoCo car, 3 laps per run, 20 Hz control, 0 missed deadlines. **All four evaluations (normal grip, low grip told / not told, lockstep), plots and race GIFs: [`docs/eval/2026-12-08/`](docs/eval/2026-12-08/README.md).**
 
-**30 % less grip, controllers not told** (μ 0.7, models still assume 1.0): MPCC and Pure Pursuit leave the road; PPO, trained with friction randomized between 0.6 and 1.0, finishes.
+**30 % less grip, controllers not told** (μ 0.7, models still assume 1.0): MPCC, MPCC robust and Pure Pursuit leave the road; MPPI finishes slower; PPO, trained with friction randomized between 0.6 and 1.0, is the fastest clean finisher.
 
-![Low-grip race: MPCC and Pure Pursuit go off, PPO finishes](docs/media/race_hidden_mu0.7_not_told.gif)
+![Low-grip race, not told: MPCC, MPCC robust and Pure Pursuit go off; PPO and MPPI finish](docs/media/race_4_all_hidden_mu0.7_not_told.gif)
 
 | μ 0.7, not told | Training track | Hidden track |
 |---|---|---|
 | PPO (randomized friction) | finishes, best lap 22.1 s | finishes, best lap 18.0 s |
+| MPPI | finishes, best lap 23.7 s | finishes, best lap 19.2 s |
 | PPO without randomization (3 seeds) | 0/3 clean | 0/3 clean |
 | MPCC | did not finish | did not finish |
+| MPCC robust | did not finish | did not finish |
 | Pure Pursuit | did not finish | did not finish |
 
 **Takeaway:** MPCC is fastest when its model is right; PPO trained with randomized friction is robust when the model is wrong, and the randomization is what makes the difference (without it PPO fails like MPCC). PPO is robust inside its training range (μ 0.6–1.0), not beyond it.
@@ -42,6 +44,44 @@ python -m eval.evaluate                                              # full tabl
 python -m eval.evaluate --mu-scale 0.7 --controllers-assume-mu 1.0  # low grip, not told
 python -m eval.race --drivers mpcc ppo mpcc_robust pure_pursuit mppi --track hidden   # watch the race
 ```
+
+## Race videos
+
+One lap from a standing start per video, so times are about 0.8 s slower than the best laps above. MPCC uses horizon 8, the same as the evaluation. Each GIF links to a full-quality MP4 (0.1–1 MB).
+
+**1. Normal grip, training track, all 5 drivers:** everyone finishes: MPCC 18.4 s, PPO 19.8 s, MPCC robust 20.7 s, Pure Pursuit 22.2 s, MPPI 23.7 s. ([MP4](docs/media/race_1_all_training_mu1.0.mp4))
+
+![Normal grip, training track, all 5 drivers](docs/media/race_1_all_training_mu1.0.gif)
+
+**2. Normal grip, hidden track, all 5 drivers:** everyone finishes: MPCC 15.0 s, PPO 15.8 s, MPCC robust 16.6 s, Pure Pursuit 18.3 s, MPPI 18.5 s. ([MP4](docs/media/race_2_all_hidden_mu1.0.mp4))
+
+![Normal grip, hidden track, all 5 drivers](docs/media/race_2_all_hidden_mu1.0.gif)
+
+**3. 30 % less grip, not told, training track:** MPCC, MPCC robust and Pure Pursuit go off; PPO and MPPI finish. ([MP4](docs/media/race_3_all_training_mu0.7_not_told.mp4))
+
+![30 % less grip, not told, training track](docs/media/race_3_all_training_mu0.7_not_told.gif)
+
+**4. 30 % less grip, not told, hidden track:** MPCC, MPCC robust and Pure Pursuit go off; PPO (18.75 s) and MPPI (19.75 s) finish. ([MP4](docs/media/race_4_all_hidden_mu0.7_not_told.mp4))
+
+![30 % less grip, not told, hidden track](docs/media/race_4_all_hidden_mu0.7_not_told.gif)
+
+**5. 30 % less grip, controllers told, hidden track:** everyone finishes: PPO 18.75 s, MPCC 18.85 s, MPCC robust 19.05 s, Pure Pursuit 21.45 s, MPPI 21.70 s. ([MP4](docs/media/race_5_all_hidden_mu0.7_told.mp4))
+
+![30 % less grip, controllers told, hidden track](docs/media/race_5_all_hidden_mu0.7_told.gif)
+
+**6. PPO trained **without** friction randomization, 30 % less grip, hidden track:** goes off the road 3 times and does not finish. ([MP4](docs/media/race_6_ppo_NO_randomization_hidden_mu0.7.mp4))
+
+![PPO trained **without** friction randomization, 30 % less grip, hidden track](docs/media/race_6_ppo_NO_randomization_hidden_mu0.7.gif)
+
+**7. PPO trained **with** friction randomization (0.6–1.0), same conditions:** finishes cleanly in 18.75 s. ([MP4](docs/media/race_7_ppo_randomized_hidden_mu0.7.mp4))
+
+![PPO trained **with** friction randomization (0.6–1.0), same conditions](docs/media/race_7_ppo_randomized_hidden_mu0.7.gif)
+
+**8. Close-up, MPCC vs PPO, normal grip, hidden track:** MPCC 15.20 s, PPO 15.80 s. ([MP4](docs/media/race_8_closeup_hidden_mu1.0.mp4))
+
+![Close-up, MPCC vs PPO, normal grip, hidden track](docs/media/race_8_closeup_hidden_mu1.0.gif)
+
+Reproduce a video: `python -m eval.race --drivers mpcc ppo mpcc_robust pure_pursuit mppi --track hidden --mpcc-horizon 8` (add `--mu-scale 0.7 --controllers-assume-mu 1.0` for low grip, not told).
 
 ## Team
 
