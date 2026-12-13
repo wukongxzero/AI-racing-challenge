@@ -1,0 +1,597 @@
+% =====================================================================
+% AI Racing Challenge -- Final Report (ROB-GY 6323, Fall 2026)
+% Due Dec 17, 2026. Max 6 pages, IEEE format. Include the GitHub link (in the author block).
+% =====================================================================
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{cite}
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\title{AI Racing Challenge:\\Pure Pursuit vs.\ MPCC vs.\ PPO on a Shared Simulated Race Car}
+
+\author{
+\IEEEauthorblockN{Nathaly Berrezueta, Berinay Demirci, Cristhian Moreno, Pavan Velagaleti}
+\IEEEauthorblockA{ROB-GY 6323 Reinforcement Learning and Optimal Control for Autonomous Systems I\\
+New York University\\
+Code: \url{https://github.com/wukongxzero/AI-racing-challenge}}
+}
+
+\maketitle
+
+\begin{abstract}
+We compare three ways to drive a 1:10-scale race car around a track as fast as
+possible: a geometric path tracker (Pure Pursuit), an optimal controller (model
+predictive contouring control, MPCC) and a learned policy (proximal policy
+optimization, PPO). All three drive the same simulated car on the same tracks and are
+measured by one shared evaluation pipeline, so differences in lap time, safety and
+robustness come from the controllers alone. On the final MuJoCo car, all three complete
+clean laps on a track they were never tuned or trained on. MPCC is fastest, PPO is
+6\,\% slower, and Pure Pursuit is the cheapest to compute. When the road has 30\,\%
+less grip and the controllers are not told, MPCC and Pure Pursuit leave the road, while
+PPO trained with randomized friction finishes every lap.
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Autonomous racing pushes a car to the limit of tire grip, where small model errors cause
+crashes. That makes it a demanding test for autonomous driving methods: a controller that
+is fast, safe and robust on a race track has to handle the same physics as a road car in
+an emergency maneuver.
+
+The goal of this project is a fair comparison of model-based and learning-based control
+for racing. Four ``drivers'' race the same simulated F1TENTH car~\cite{okelly2020f1tenth}:
+\begin{itemize}
+  \item Pure Pursuit, a geometric baseline with no optimization or learning;
+  \item MPCC, which solves a nonlinear optimal control problem every 50\,ms;
+  \item PPO, a neural-network policy trained by reinforcement learning;
+  \item a human with a keyboard, in an interactive game used as the demo.
+\end{itemize}
+We ask three questions: (1)~which approach is fastest, (2)~which generalizes to a track it
+was not tuned or trained on, and (3)~which stays safe when the car behaves differently
+from what the controller assumes (less grip). A secondary goal is a playable top-down game
+in which a person races against the three controllers. For the final evaluation we also
+add MPPI, a sampling-based model predictive controller, as an extra reference.
+
+%=====================================================================
+\section{AI \& Society}
+\label{sec:society}
+
+Technology can improve people's lives or damage them, and the outcome is decided largely
+by the choices made when it is designed. Winner~\cite{winner1980artifacts} argues that
+artifacts are not neutral tools: their design can settle who benefits and who is left
+out, even without anyone intending harm, and those choices are hardest to change once a
+technology is in place. A recurring question in our class discussions follows from this:
+which parts of daily life should we hand over to machines? Would we choose a robot to
+care for us when we are old, or to look after our children while we are busy? Machines
+may be tireless and precise, but relying on them can quietly remove the human side of
+care: attention, judgment and relationship.
+
+\textit{Positive impact.} Autonomous driving is one of the clearest cases where a
+machine could improve lives, and racing research such as ours feeds into safer and more
+efficient transportation. Most road crashes involve human error, so a car that reliably
+handles the limit of grip could prevent accidents, and self-driving cars could give
+independence to people who cannot drive, such as many elderly or disabled people.
+
+\textit{Negative impact and issues.} The central issue is trust: would we trust the car
+to take us, or our family, somewhere safe and sound? Our own results show why that trust
+must be earned. Controllers that are clean in the conditions they were designed for
+left the road when the grip dropped by 30\,\% without warning; Pure Pursuit did so
+dozens of times (Section~\ref{sec:results}). Design choices that look technical, such as
+what the learned policy is rewarded for, how much safety margin a controller keeps and
+which metric defines ``best'', decide how much risk the car takes on the passenger's
+behalf; a racing objective that rewards speed over safety can lead to accidents. When an
+autonomous system fails, it is unclear who is responsible, and a learned policy cannot
+explain why it steered, which makes failures hard to audit. And, as with care robots,
+depending on autonomous cars changes human roles: it can replace professional drivers
+and invites people to stop paying attention.
+
+\textit{Potential remedies.} Trust should come from evidence rather than promises: build
+safety constraints into the controllers (as MPCC does with the track limits); run
+extensive simulation tests, including conditions never used for development, as our
+hidden track and reduced-grip tests do; report failures, not only best results; keep
+interpretable model-based controllers as a fallback or safety monitor around learned
+ones; and require human oversight before and during real-world deployment. Following
+Winner, these questions are best asked now, while the design is still flexible.
+
+%=====================================================================
+\section{Related Work and Connection to the Course}
+\label{sec:related}
+
+\textit{Geometric path tracking.} Pure Pursuit~\cite{coulter1992purepursuit} steers along
+the arc that reaches a point ahead on the path; it remains a common baseline in
+autonomous vehicles and F1TENTH racing~\cite{snider2009steering}.
+
+\textit{Optimization-based racing.} Liniger et al.~\cite{liniger2015racing} introduced
+MPCC for 1:43-scale race cars: instead of tracking a fixed trajectory, the controller
+maximizes progress along the track inside the track limits, solved in real time. Later
+work learns the model mismatch to improve MPC lap times~\cite{kabzan2019learning}; Betz et
+al.~\cite{betz2022survey} survey autonomous racing. MPPI~\cite{williams2017mppi} replaces
+the gradient-based solver with many sampled rollouts of a model, weighted by their cost.
+
+\textit{Learning-based racing.} PPO~\cite{schulman2017ppo} is a widely used
+policy-gradient method. Deep reinforcement learning has beaten champion human drivers in a
+racing simulator~\cite{wurman2022gt}. Domain randomization~\cite{tobin2017domain} improves
+robustness by training on varied simulator parameters, which we use for friction.
+
+\textit{Connection to the course.} MPCC uses the course's nonlinear optimization tools
+(trajectory optimization, KKT conditions, sequential quadratic programming /
+interior-point solvers) in a receding-horizon MPC loop, and MPPI is the sampling-based
+form of MPC; Pure Pursuit's speed profile is a hand-solved constrained optimization
+(forward--backward passes under grip and acceleration limits); PPO applies policy
+gradients with a learned value function (actor-critic) from the RL part of the course.
+The project compares both halves of the course on one problem.
+
+%=====================================================================
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Simulator, Car and Tracks}
+\label{sec:sim}
+% TODO (Cristhian): MuJoCo car, tracks (127 m training, 95 m hidden), RacingEnv interface.
+
+\subsection{Pure Pursuit Baseline}
+\label{sec:pp}
+
+Pure Pursuit~\cite{coulter1992purepursuit,snider2009steering} is our reference for how
+far simple geometry goes without optimization or learning. It has two parts: a
+geometric steering law and a speed profile computed once per track.
+
+\textit{Steering.} A goal point is placed on the track centerline a distance
+$L_d = L_{d,\min} + k_v v$ ahead of the rear axle, and written in the car frame as
+$(g_x, g_y)$. The circular arc that starts at the rear axle, is tangent to the heading
+and passes through the goal point has curvature $\kappa = 2g_y/L_d^2$, which gives
+\begin{equation}
+  \delta = \left(1 + \frac{K v^2}{L}\right)\arctan(L\kappa),
+  \label{eq:pp}
+\end{equation}
+where $L = 0.33$\,m is the wheelbase. The factor in parentheses compensates for the
+car's understeer gradient $K$, read from \texttt{env.car\_params}.
+
+\textit{Speed profile.} The target speed $v(s)$ along the arc length $s$ starts from
+the cornering limit $v(s)=\min\!\big(\sqrt{a_{lat}/|\kappa(s)|},\,v_{\max}\big)$ with
+$a_{lat}=0.9\,a_{lat,\max}$. A backward pass, $v_i \le \sqrt{v_{i+1}^2 + 2b\,\Delta s}$,
+makes sure the car can brake in time for each corner, and a forward pass,
+$v_{i+1} \le \sqrt{v_i^2 + 2a\,\Delta s}$, respects the motor. On the MuJoCo car,
+braking and cornering share one grip budget, so both passes use only the longitudinal
+grip that cornering leaves,
+$a_{x,\mathrm{avail}} = \sqrt{a_{tot}^2 - (v^2|\kappa|)^2}$. Without this friction
+circle, the plan asked for about $1.1\times$ the tires' total grip at corner entry on
+18\,\% of the hidden track, and the car slid wide. A proportional controller with
+feed-forward tracks the profile 0.3\,s ahead of the car:
+$a = k_p(v_{ref}-v) + v_{ref}\,dv_{ref}/ds$.
+
+\textit{Tuning.} Three parameters were tuned by a 60-point grid search on the training
+track only: $L_{d,\min}=0.4$\,m, $k_v=0.15$\,s and a lateral-grip margin of 0.9 (the
+braking margin is 0.7 and $k_p=3$\,s$^{-1}$). A shorter lookahead ($k_v=0.10$) was
+0.1\,s faster on the training track but spun out on the hidden track, so we kept the
+more stable value. The controller has
+no model of tire slip beyond $K$, and its speed plan is only as good as the grip value
+it is given.
+
+\subsection{MPCC}\label{sec:mpcc}
+Model predictive contouring control (MPCC)~\cite{liniger2015racing} predicts the car's
+motion a short time ahead and chooses the inputs that move the car as far
+along the track as possible without leaving it. It applies the first input
+and repeats this every 50\,ms. Our MPCC has an offline part, computed once
+per track, and an online part, solved at every step.
+
+\textbf{Offline racing line and speed plan.} We shift the centerline
+sideways by an offset $n_i$ at every 0.25\,m, $p_i = c_i + n_i\nu_i$, and pick
+the offsets that make the line as straight as possible~\cite{heilmeier}:
+\begin{equation}
+\min_{n} \textstyle\sum_i \lVert p_{i-1} - 2p_i + p_{i+1}\rVert^2
+\ \ \text{s.t.}\ \ |n_i| \le 0.45\,\text{m}.
+\label{eq:mincurv}
+\end{equation}
+This is a bounded least-squares problem (a QP); the 0.45\,m bound keeps the
+line 0.30\,m from the road edges. On this line we build a speed plan as for
+Pure Pursuit (Section~\ref{sec:pp}), with the corner speed
+$v_{\text{ref}} = \min(\sqrt{\eta\,a_{\text{lat,max}}/|\kappa|},\ 8\,\text{m/s})$,
+where $a_{\text{lat,max}} = 8.74$\,m/s$^2$ is the grip the environment reports
+and $\eta$ is the share of it we use, followed by braking (75\,\% of $b_{\max}$)
+and acceleration passes. The plan predicts a 17.53\,s lap on the training
+track; MPCC drives 17.44\,s.
+
+\textbf{Online problem.} The state is $x = [X, Y, \psi, v_x, v_y, r, s]$ and
+the input is $u = [a, \delta, v_s]$, where $s$ is a virtual progress along
+the track that moves with speed $v_s$. The car follows the team's dynamic
+bicycle model with Pacejka tires fitted to the MuJoCo car
+(RK4, two sub-steps per step). This model does not know that braking and
+accelerating take away cornering grip on the MuJoCo car. The contouring
+error $e_c$ is the car's sideways distance from the centerline, and the lag
+error $e_l$ is the gap between the car and its virtual progress. Over
+$N = 8$ steps (0.4\,s) MPCC minimizes
+\begin{multline}
+J = \sum_{k=0}^{N-1}\Big( q_c (e_{c,k} - n_k)^2 + q_l e_{l,k}^2 \\
+  + q_v (v_{x,k} - v_{\text{ref},k})^2 - q_p v_{s,k}\Delta t \Big)
+  + J_{\text{smooth}} + J_N + J_\sigma .
+\label{eq:mpcc}
+\end{multline}
+The first two terms keep the car on the racing line, the third pulls it
+towards the speed plan, and $-q_p v_s\Delta t$ rewards progress, which is
+what makes it a contouring controller. $J_{\text{smooth}}$ contains small
+penalties on the inputs, steering changes, sideways speed and yaw rate,
+$J_N$ is a terminal cost, and $J_\sigma$ penalizes the slack $\sigma_k$ below. The inputs respect the car's acceleration,
+braking, steering and steering-rate limits, and the road limits are
+\begin{equation}
+|e_{c,k}| \le 0.565\,\text{m} + \sigma_k, \qquad \sigma_k \ge 0,
+\label{eq:track}
+\end{equation}
+i.e.\ half the car width plus 3\,cm inside the edge. The slack $\sigma_k$
+makes the limits soft but expensive: with hard limits, a car already at the
+edge or sliding gives a problem with no solution. For the same reason, speed
+and yaw-rate bounds apply only to predicted states.
+
+\textbf{Solver and fail-safes.} The problem is built with CasADi~\cite{casadi},
+compiled to C and solved with IPOPT~\cite{ipopt}, warm-started from the
+previous solution (states and multipliers) and limited to 12\,ms of CPU time.
+If a solve fails, the car uses the next input of the previous plan; without
+one it retries once from scratch, and otherwise brakes. Below 1.5\,m/s a
+simpler kinematic MPCC starts the car. The \textsc{Race} preset uses
+$\eta = 0.92$, $q_c = 220$, $q_l = 40$, $q_v = 12$ and $q_p = 4$, tuned on the
+training track only.
+
+\textbf{Do we need the racing line?} With a speed plan in the cost, MPCC
+could be just a path tracker. Table~\ref{tab:mpcc_ablation} tests this. A
+1.0\,s horizon with the same cost gives the same lap times at more than twice
+the compute time, because the plan already brakes for corners in advance.
+Without any plan ($q_c = 2$ to the centerline, $q_v = 0$, 1.0\,s horizon),
+MPCC picks its own line and speeds and is only 0.4\,s (training) and 0.1\,s
+(hidden) slower than \textsc{Race}, still faster than every other controller.
+The offline plan therefore mainly saves computation. With IPOPT the long
+horizon needs a 45\,ms time limit and misses a few deadlines, so
+\textsc{Race} keeps 8 steps; a real-time-iteration solver such as acados
+would be needed for a long horizon in a few milliseconds.
+
+\begin{table}[t]
+\centering
+\caption{MPCC ablation (MuJoCo car, normal grip, 3 laps, real time;
+4-vCPU cloud machine, so compute times are not comparable with
+Table~\ref{tab:main}).}
+\label{tab:mpcc_ablation}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Best lap (s)} & \multicolumn{2}{c}{Compute (ms)} & Missed \\
+Variant & Train & Hidden & mean & max & deadl. \\
+\midrule
+\textsc{Race} ($N{=}8$, 0.4\,s)        & 17.41 & 14.08 & 4.7--5.5  & 28 & 0 \\
+$N{=}20$, same cost                     & 17.44 & 14.05 & 12.8--13.7 & 97 & 3--4 \\
+$N{=}20$, no line, no speed target      & 17.83 & 14.18 & 12.2--13.0 & 54 & 1--3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Robust MPCC}\label{sec:mpcc_robust}
+\textsc{Robust} is the same controller with one change: the speed plan uses
+$\eta = 0.62$ instead of 0.92. We chose this so that the plan stays below the
+real grip even if the grip is 30\,\% lower than reported
+($0.62 \cdot 8.74 = 5.4$\,m/s$^2$ vs.\ $6.1$\,m/s$^2$ available). It shows the
+cost of a safety margin in the plan. The margin only lowers the target
+speed: the online MPCC still predicts with the full-grip model.
+
+\subsection{MPPI}\label{sec:mppi}
+Model predictive path integral control (MPPI)~\cite{williams2017mppi} is a
+sampling-based MPC: instead of a solver, it tries many random input
+sequences and averages them. Every 50\,ms it draws $K = 512$ noisy copies
+$u + \varepsilon_j$ of its current 20-step (1.0\,s) plan
+($\sigma_a = 2$\,m/s$^2$, $\sigma_\delta = 0.04$\,rad), simulates them all at
+once with a kinematic bicycle model, scores each with a cost $S_j$, and
+updates the plan as
+\begin{equation}
+u \leftarrow u + \textstyle\sum_j w_j \varepsilon_j, \qquad
+w_j \propto e^{-(S_j - \min S)/\lambda},
+\label{eq:mppi}
+\end{equation}
+with $\lambda = 1$. The cost uses the same racing line as MPCC, a speed plan
+with $\eta = 0.85$, a progress reward, and penalties for leaving the road,
+exceeding the grip limit and fast steering changes. Road and grip limits are
+only penalties, so MPPI always returns an answer. One step takes about
+1.5\,ms on a CPU.
+
+\subsection{PPO}
+\label{sec:ppo}
+
+Proximal Policy Optimization (PPO)~\cite{schulman2017ppo} is our learning-based controller. We use an on-policy, clipped-surrogate actor-critic formulation ($\epsilon = 0.2$) trained from random initialization (with no demonstrations) in Stable-Baselines3~\cite{raffin2021sb3}. Because the policy is learned offline in simulation and only the actor network runs at race time, online execution reduces to a single forward pass with no trajectory optimization.
+
+\textbf{Observation and action spaces.} At each 50\,ms step, the policy receives a 15-dimensional observation vector:
+\begin{equation}
+o_t = [v_x, v_y, r, \delta, e_c, e_\psi, u_{\mathrm{prev}}, \kappa_{1:6}, w_{\mathrm{half}}],
+\label{eq:ppo_obs}
+\end{equation}
+comprising body velocities $(v_x, v_y)$, yaw rate $r$, steering angle $\delta$, lateral contouring error $e_c$, heading error $e_\psi$, the previous normalized command $u_{\mathrm{prev}} \in [-1, 1]^2$, track curvature $\kappa_{1:6}$ sampled at six look-ahead distances from 0.5\,m to 3.0\,m, and the track half-width $w_{\mathrm{half}}$. The curvature look-ahead lets the policy brake before upcoming corners, while feeding back $u_{\mathrm{prev}}$ makes it aware of its own last command. Observations are standardized using running statistics clipped to $[-10, 10]$ and frozen at evaluation, whereas rewards are scaled by a running return standard-deviation estimate during training. The actor outputs continuous normalized throttle and steering commands $u_t \in [-1, 1]^2$; during evaluation, we use the deterministic mean action.
+
+\textbf{Reward and episode rules.} To encourage fast, clean laps rather than conservative centerline tracking, each step is scored by
+\begin{equation}
+r_t = w_{\mathrm{prog}}\Delta s - w_c e_c^2 - w_\psi e_\psi^2 - w_{\Delta u}\lVert u_t - u_{\mathrm{prev}}\rVert^2 - w_{\mathrm{time}} - r_{\mathrm{crash}},
+\label{eq:ppo_reward}
+\end{equation}
+where $\Delta s$ is forward progress along the track centerline, $w_{\mathrm{prog}} = 1.0$, $w_c = 0.05$, $w_\psi = 0.05$, $w_{\Delta u} = 0.05$, and $w_{\mathrm{time}} = 0.01$. Leaving the road incurs $r_{\mathrm{crash}} = 10$ (and $0$ otherwise). Rewarding $\Delta s$ mirrors the progress objective in MPCC (Eq.~\ref{eq:mpcc}), framing the task as minimum-time racing rather than fixed-speed path following. In training, episodes start at random positions along the lap with initial speed $v_0 \in [0, 2.5]$\,m/s, lateral offset $e_{c,0} \in [-0.3, 0.3]$\,m, and heading offset $e_{\psi,0} \in [-0.15, 0.15]$\,rad, and terminate immediately upon leaving the road, driving backward ($|e_\psi| > \pi/2$), or stalling ($< 0.3$\,m progress in 2\,s), with truncation at 50\,s; terminating on off-track forfeits all future progress reward, providing the primary deterrent against crashes. During evaluation, by contrast, leaving the road logs an off-track event (Table~\ref{tab:ppo_seeds}) and puts the car onto grass without ending the run---an out-of-distribution state never seen in training, which explains why the policy recovers poorly afterward.
+
+\textbf{Training and domain randomization.} All policies are trained for $10^6$ environment steps across 8 parallel MuJoCo environments exclusively on the training track, using the hyperparameters in Table~\ref{tab:ppo_params}. To prevent overfitting to nominal tire grip, we apply domain randomization~\cite{tobin2017domain} by sampling the friction coefficient $\mu \sim \mathcal{U}(0.6, 1.0)$ uniformly at the start of every training episode.
+
+\begin{table}[t]
+\centering
+\caption{PPO training hyperparameters (Stable-Baselines3).}
+\label{tab:ppo_params}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}ll@{\qquad}ll@{}}
+\toprule
+Parameter & Value & Parameter & Value \\
+\midrule
+Total steps & $1\times 10^6$ & Discount $\gamma$ & $0.99$ \\
+Parallel envs & $8$ & GAE $\lambda$ & $0.95$ \\
+Rollout $n_{\mathrm{steps}}$ & $2048$ & Clip range $\epsilon$ & $0.2$ \\
+Batch size & $64$ & Entropy coeff. & $0.0$ \\
+Epochs & $10$ & Actor / Critic MLP & $[64, 64]$ \\
+Learning rate & $3\times 10^{-4}$ & Obs./rew.\ norm.\ clip & $10.0$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Role of the simulator model.} Although PPO is a model-free reinforcement learning algorithm, it is trained inside the same MuJoCo vehicle simulation that MPCC approximates with its internal bicycle model. The key distinction is when the dynamics are evaluated: MPCC solves a nonlinear optimal control problem online at every control step, whereas PPO amortizes its interaction with the simulator offline during training. Consequently, a PPO inference step takes 0.15\,ms on average, roughly $35\times$ faster than an MPCC solve (5.33\,ms; Table~\ref{tab:main}).
+
+\textbf{Seed selection.} We trained five independent random seeds (seeds 0--4). Every 50{,}000 steps, each run was evaluated with one deterministic episode from rest on the training track at $\mu = 1.0$ under the training termination rules (up to 50\,s), and the checkpoint with the highest return was kept. Across the five seeds, mean lap times at $\mu = 1.0$ are $19.48 \pm 0.17$\,s on the training track and $15.32 \pm 0.14$\,s on the hidden track, with all five seeds finishing cleanly (Table~\ref{tab:ppo_seeds}). At $\mu = 0.7$, two of the five seeds complete all three laps without off-track events on the training track and four of five do so on the hidden track. Seed~2 (\texttt{dr\_s2\_mj}) was selected as the final policy because it achieved the fastest clean performance at $\mu = 0.7$ on the training track; the hidden track was never used for training or selection, though using $\mu = 0.7$ means seed choice is not fully independent of the reduced-grip test condition.
+
+\textbf{Limitations.} Because the policy maps observations to actions one step at a time and the action-rate penalty ($w_{\Delta u} = 0.05$) is small---an effect confirmed by an ablation with $w_{\Delta u} = 0$ on the NumPy car---PPO produces the highest steering chatter of all tested controllers (steering-rate RMS of 4.32\,s$^{-1}$ on the hidden track; Table~\ref{tab:main}). In addition, training across randomized friction trades peak nominal pace for low-grip robustness, and low-grip reliability varies across seeds: at $\mu = 0.7$, seeds~1, 3, and 4 incur off-track events on the training track (3, 1, and 1, respectively), while seed~1 also records 2 off-track events on the hidden track.
+
+\subsection{Evaluation}\label{sec:eval}
+One shared pipeline runs every controller under the same rules, so
+differences in the numbers come from the controllers and not from how they
+were measured. Each run drives three laps from rest on the start line with
+the MuJoCo car, deterministic controllers and seed 0. Leaving the road puts
+the car on grass rather than ending the run, so we report clean laps and
+off-track events ($|e_c| > 0.595$\,m) alongside best and mean lap times. From
+the per-step log we also compute the maximum distance from the centerline,
+steering smoothness (RMS rate of change of the $[-1, 1]$ steering command) and
+the computation time per call (mean, 95th percentile and maximum). All runs
+were made on one laptop (CPU: AMD Ryzen 7 250, 8 cores / 16 threads, up to 5.1 GHz) with no other load.
+
+Unlike the preliminary results, the simulator no longer waits for the
+controller. An answer that takes longer than the 50\,ms control step misses
+its deadline: the car keeps the previous command, and the late answer is
+applied one step later, as on a real car. A second run in lockstep mode (the
+simulator waits) checks whether lap times depend on computer speed.
+
+We test generalization on the hidden track and robustness at 70\,\% grip,
+both when the controllers are \emph{told} (model-based controllers read the
+true grip from \texttt{env.car\_params}) and when they are \emph{not told}
+(their models still assume full grip). PPO never reads the car parameters,
+so the two cases are the same for it. The PPO policy is the
+friction-randomized seed 2, retrained on the MuJoCo car; it was selected on
+the training track only, as the fastest of the five seeds without off-track
+events at 70\,\% grip, and results for all five seeds are given in
+Section~\ref{sec:results}.
+
+\subsection{Game}
+\label{sec:game}
+
+Because all drivers share one interface, the evaluation code also runs the game. In
+\texttt{game/race.py} a person races any controller's ghost car on either track. The
+controller drives its laps first without a display, and its recorded trajectory is
+replayed in sync with the human's race time, so a slow MPCC solve cannot make the game
+stutter. The human drives the same car with the same limits at 20\,Hz. Keyboard
+steering and braking assists are on by default and are shown on the results screen.
+The race videos in the repository (\texttt{docs/media/}) were recorded the same way,
+with all five controllers as ghost cars.
+
+%=====================================================================
+\section{Experiments and Results}
+\label{sec:results}
+
+All results below use the MuJoCo car and the evaluation of Section~\ref{sec:eval}.
+They change one finding of the preliminary report: on the NumPy car MPCC was the
+slowest controller, because its speed planner used only part of the available grip and
+it stayed near the centerline. Retuned on the MuJoCo car, with an 8-step horizon and a
+racing line that uses the full road width, it is now the fastest.
+
+\subsection{Speed, Precision and Cost at Normal Grip}\label{sec:normal}
+\begin{table}[t]
+\centering
+\caption{Normal grip ($\mu = 1.0$), 3 laps each, all laps clean. Best lap
+on each track; maximum centerline distance, steering-rate RMS and compute
+time on the hidden track.}
+\label{tab:main}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Best lap (s)} & max $|e_c|$ & Steer rate & \multicolumn{3}{c}{Compute (ms)} \\
+Controller & Train & Hidden & (m) & RMS (1/s) & mean & p95 & max \\
+\midrule
+MPCC         & 17.44 & 14.08 & 0.50 & 1.72 & 5.33 & 8.43 & 28.4 \\
+PPO (DR)     & 19.05 & 14.89 & 0.47 & 4.32 & 0.15 & 0.19 & 0.46 \\
+MPCC robust  & 19.84 & 15.69 & 0.49 & 0.74 & 5.01 & 7.38 & 27.6 \\
+Pure Pursuit & 21.40 & 17.42 & 0.28 & 0.50 & 0.03 & 0.04 & 0.31 \\
+MPPI         & 22.41 & 17.64 & 0.50 & 2.85 & 1.49 & 1.65 & 2.60 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:main} gives the normal-grip results. All five controllers
+finish every lap on both tracks without leaving the road, including the
+hidden track that none of them was tuned or trained on. MPCC is the fastest
+on both tracks. PPO is second, 0.81\,s (5.8\,\%) behind on the hidden track
+and 1.61\,s (9.2\,\%) behind on the training track. Across the five
+friction-randomized PPO seeds, the hidden-track mean lap is
+$15.32 \pm 0.14$\,s (Table~\ref{tab:ppo_seeds}), so this gap is not a seed
+effect. Pure Pursuit is about 23\,\% slower than MPCC on both tracks, and
+MPPI is the slowest driver: it drives about 25\,\% slower than its own speed
+plan (17.96\,s planned vs.\ 22.41\,s on the training track), because 512
+random samples and a model without tire slip rarely find inputs that hold
+the car at the limit.
+
+The other columns explain these gaps. Pure Pursuit follows the centerline
+closely (max $|e_c|$ of 0.28\,m), while the four optimization-based and
+learned controllers use almost the full track width (about 0.5\,m out of
+0.595\,m) to straighten the corners, which is what a racing line is. Pure
+Pursuit is also the smoothest driver. PPO's steering command changes almost
+nine times faster than Pure Pursuit's (4.32 vs.\ 0.50\,s$^{-1}$ RMS): the
+reward's small smoothness penalty did not remove the chatter, which would
+matter on a real servo. MPPI's random steering noise makes it the second
+most jerky driver (2.85\,s$^{-1}$). MPCC robust trades 1.6\,s on the hidden
+track for less than half of MPCC's steering activity.
+
+Compute cost spans two orders of magnitude. One PPO forward pass takes
+0.15\,ms, a Pure Pursuit step 0.03\,ms and an MPPI step 1.5\,ms, while an
+MPCC solve with IPOPT takes about 5\,ms on average. MPCC's slowest
+normal-grip step (28\,ms) is a solve that hit the 12\,ms limit and was
+retried; it still stays within the 50\,ms step, so no controller misses a
+deadline. The lockstep run gives the same lap times to within 0.01\,s, which
+shows that at normal grip the ranking does not depend on computer speed.
+
+\subsection{Robustness at 70\,\% Grip}\label{sec:robust}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{robustness_hidden.png}
+\caption{Best lap on the hidden track at normal grip and with 30\,\% less grip, with
+the controllers told or not told about the change. DNF: did not finish the three laps.}
+\label{fig:robust}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{speedmaps_hidden_mu0.7_not_told.png}
+\caption{Driven lines on the hidden track with 30\,\% less grip, controllers not told,
+coloured by speed (darker = faster; shading is relative within each panel). Top: MPCC,
+PPO, MPCC robust. Bottom: Pure Pursuit, MPPI. MPCC and MPCC robust leave the road at the
+first corner and stop; Pure Pursuit spins repeatedly and wanders across the grass; PPO
+and MPPI complete the lap.}
+\label{fig:lines}
+\end{figure*}
+
+Fig.~\ref{fig:robust} shows the hidden-track results at reduced grip. When the controllers
+are told, the planners slow down accordingly: Pure Pursuit finishes cleanly
+at 18.5\,\% above its normal lap time (17.3\,\% on the training track). PPO is
+the fastest at 17.95\,s, just ahead of MPCC robust at 18.18\,s, and MPPI also
+finishes cleanly (21.16\,s). MPCC itself completes only one of the three laps:
+it leaves the road once, its solve time rises to a mean of 33\,ms, and it
+misses 43 deadlines. On the training track MPCC, told, remains the fastest
+(20.70\,s vs.\ PPO's 22.07\,s), so its told-case failure is specific to the
+hidden track.
+
+When the controllers are not told, the result is very different (Fig.~\ref{fig:lines}).
+MPCC, MPCC robust and Pure Pursuit fail on both tracks. Both MPCC variants
+leave the road within the first lap (at the first corner on the hidden
+track) and practically stop, with mean speeds of 0.05 to 0.31\,m/s. The logs
+show why. Their model assumes full grip and does not know that accelerating
+uses up cornering grip, so they ask for full throttle while steering and the
+car slides early in the first lap. MPCC robust's lower speed plan does not
+prevent this, because its margin is only in the target speed. Once the car
+is off the road below 1.5\,m/s, the launch MPCC, whose road limits are hard
+constraints, has no solution, so every solve fails and the fail-safe brakes
+at every step. This is why the mean solve time rises to about 50\,ms, more
+than 1{,}100 deadlines are missed on each track, and the car never moves
+again. The result is also sensitive to timing: on a second machine MPCC
+robust finished the training track. Pure Pursuit fails differently. Its
+geometric steering still points at the track, but its speed plan was built
+for full grip, so it reaches every corner too fast. It spins, recovers and
+spins again, with 32 to 34 off-track events and excursions up to 11\,m from
+the centerline.
+
+Only two controllers finish. PPO, trained with friction randomized in
+$\mu \in [0.6, 1.0]$, is the fastest clean finisher on both tracks (17.95\,s
+hidden, 22.07\,s training). MPPI also finishes, and it is faster when not
+told than when told (19.21 vs.\ 21.16\,s on the hidden track). It finishes
+because it already drives far below its plan, re-plans from the measured
+state every step and has no solver that can fail; its grip penalty does not
+help, since it also uses the wrong grip value.
+
+The randomization is what makes PPO robust. The same PPO trained at fixed
+grip goes off the road at $\mu = 0.7$ in all three seeds we tested.
+Robustness is also not guaranteed for every seed. Table~\ref{tab:ppo_seeds}
+gives all five randomized seeds retrained on the MuJoCo car: all five finish
+every run, but only four (hidden track) and two (training track) do so
+without any off-track event at 70\,\% grip. Seed 2, used in all other
+results, was selected on the training track only, as the fastest seed
+without off-track events at 70\,\% grip.
+
+\begin{table}[t]
+\centering
+\caption{Friction-randomized PPO, five seeds (MuJoCo car, 3 laps each):
+mean lap time (s) / off-track events.}
+\label{tab:ppo_seeds}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Training track} & \multicolumn{2}{c}{Hidden track} \\
+Seed & $\mu = 1.0$ & $\mu = 0.7$ & $\mu = 1.0$ & $\mu = 0.7$ \\
+\midrule
+0 & 19.39 / 0 & 22.76 / 0 & 15.24 / 0 & 18.34 / 0 \\
+1 & 19.32 / 0 & 22.87 / 3 & 15.26 / 0 & 18.67 / 2 \\
+2 & 19.36 / 0 & 22.34 / 0 & 15.22 / 0 & 18.22 / 0 \\
+3 & 19.56 / 0 & 22.80 / 1 & 15.31 / 0 & 18.34 / 0 \\
+4 & 19.74 / 0 & 23.05 / 1 & 15.56 / 0 & 18.52 / 0 \\
+\midrule
+Mean $\pm$ std & 19.48 $\pm$ 0.17 & 22.76 $\pm$ 0.26 & 15.32 $\pm$ 0.14 & 18.42 $\pm$ 0.18 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Discussion and Limitations}
+\label{sec:discussion}
+
+The results answer the three questions from the introduction.
+(1)~\emph{Fastest:} with a correct model, MPCC, 6\,\% ahead of PPO on the hidden
+track. (2)~\emph{Generalization:} all five controllers drive the unseen track cleanly,
+and the ranking is the same on both tracks, so none of them was overfitted to the
+training track. (3)~\emph{Safety with a wrong model:} only PPO trained with randomized
+friction and MPPI finish when the grip drops without warning. Controllers that commit
+to a model-based or precomputed plan (MPCC, Pure Pursuit) fail, while a controller
+that learned across a range of conditions, or one that re-checks many sampled futures
+at every step, still finishes. The learned policy pays for this with jerky steering,
+and it is only robust inside its training range: we did not test $\mu<0.6$.
+
+These results have limits. Each condition is a single deterministic run on one seed,
+except for the PPO seed study. There is no sensor noise or state estimation: every
+controller reads the true state. MPCC's low-grip result depends on its horizon (8
+steps here). All results are from simulation; no controller was run on the physical
+F1TENTH car. Finally, one tuning choice was informed by the hidden track: the shorter Pure
+Pursuit lookahead was rejected after it spun out there (Section~\ref{sec:pp}).
+
+%=====================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% TODO (team).
+
+\begin{thebibliography}{99}
+
+\bibitem{okelly2020f1tenth} M. O'Kelly, H. Zheng, D. Karthik, and R. Mangharam, ``F1TENTH: An open-source evaluation environment for continuous control and reinforcement learning,'' in \emph{Proc. NeurIPS Competition and Demonstration Track}, 2020, pp.~77--89.
+
+\bibitem{winner1980artifacts} L. Winner, ``Do artifacts have politics?'' \emph{Daedalus}, vol.~109, no.~1, pp.~121--136, 1980.
+
+\bibitem{coulter1992purepursuit} R. C. Coulter, ``Implementation of the pure pursuit path tracking algorithm,'' Carnegie Mellon Univ., Tech. Rep. CMU-RI-TR-92-01, 1992.
+
+\bibitem{snider2009steering} J. M. Snider, ``Automatic steering methods for autonomous automobile path tracking,'' Carnegie Mellon Univ., Tech. Rep. CMU-RI-TR-09-08, 2009.
+
+\bibitem{liniger2015racing} A. Liniger, A. Domahidi, and M. Morari, ``Optimization-based autonomous racing of 1:43 scale RC cars,'' \emph{Optimal Control Applications and Methods}, vol.~36, no.~5, pp.~628--647, 2015.
+
+\bibitem{kabzan2019learning} J. Kabzan, L. Hewing, A. Liniger, and M. N. Zeilinger, ``Learning-based model predictive control for autonomous racing,'' \emph{IEEE Robotics and Automation Letters}, vol.~4, no.~4, pp.~3363--3370, 2019.
+
+\bibitem{betz2022survey} J. Betz \emph{et al.}, ``Autonomous vehicles on the edge: A survey on autonomous vehicle racing,'' \emph{IEEE Open Journal of Intelligent Transportation Systems}, vol.~3, pp.~458--488, 2022.
+
+\bibitem{williams2017mppi} G. Williams, N. Wagener, B. Goldfain, P. Drews, J. M. Rehg, B. Boots, and E. A. Theodorou, ``Information theoretic MPC for model-based reinforcement learning,'' in \emph{Proc. IEEE International Conference on Robotics and Automation (ICRA)}, 2017, pp.~1714--1721.
+
+\bibitem{schulman2017ppo} J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov, ``Proximal policy optimization algorithms,'' \emph{arXiv preprint arXiv:1707.06347}, 2017.
+
+\bibitem{wurman2022gt} P. R. Wurman \emph{et al.}, ``Outracing champion Gran Turismo drivers with deep reinforcement learning,'' \emph{Nature}, vol.~602, pp.~223--228, 2022.
+
+\bibitem{tobin2017domain} J. Tobin, R. Fong, A. Ray, J. Schneider, W. Zaremba, and P. Abbeel, ``Domain randomization for transferring deep neural networks from simulation to the real world,'' in \emph{Proc. IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)}, 2017, pp.~23--30.
+
+\bibitem{heilmeier} A. Heilmeier, A. Wischnewski, L. Hermansdorfer, J. Betz, M. Lienkamp, and B. Lohmann, ``Minimum curvature trajectory planning and control for an autonomous race car,'' \emph{Vehicle System Dynamics}, vol.~58, no.~10, pp.~1497--1527, 2020.
+
+\bibitem{casadi} J. A. E. Andersson, J. Gillis, G. Horn, J. B. Rawlings, and M. Diehl, ``CasADi: A software framework for nonlinear optimization and optimal control,'' \emph{Mathematical Programming Computation}, vol.~11, no.~1, pp.~1--36, 2019.
+
+\bibitem{ipopt} A. W\"achter and L. T. Biegler, ``On the implementation of an interior-point filter line-search algorithm for large-scale nonlinear programming,'' \emph{Mathematical Programming}, vol.~106, no.~1, pp.~25--57, 2006.
+
+\bibitem{raffin2021sb3} A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, and N. Dormann, ``Stable-Baselines3: Reliable reinforcement learning implementations,'' \emph{Journal of Machine Learning Research}, vol.~22, no.~268, pp.~1--8, 2021.
+
+\end{thebibliography}
+
+\end{document}
