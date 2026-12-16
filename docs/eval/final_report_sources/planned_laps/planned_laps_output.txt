@@ -1,0 +1,6 @@
+MPCC RACE    training planned lap  17.53 s  (lat_frac 0.92)
+MPCC ROBUST  training planned lap  19.98 s  (lat_frac 0.62)
+MPPI         training planned lap  17.96 s  (lat_frac 0.85)
+MPCC RACE    hidden   planned lap  13.79 s  (lat_frac 0.92)
+MPCC ROBUST  hidden   planned lap  15.84 s  (lat_frac 0.62)
+MPPI         hidden   planned lap  14.14 s  (lat_frac 0.85)
