@@ -42,3 +42,7 @@ docs/prereport/*.log
 docs/prereport/*.fls
 docs/prereport/*.fdb_latexmk
 docs/prereport/main.pdf
+
+# CasADi JIT build leftovers
+jit_tmp*.c
+tmp_casadi_compiler_shell*
