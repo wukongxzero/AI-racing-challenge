@@ -45,6 +45,72 @@ python -m eval.evaluate --mu-scale 0.7 --controllers-assume-mu 1.0  # low grip, 
 python -m eval.race --drivers mpcc ppo mpcc_robust pure_pursuit mppi --track hidden   # watch the race
 ```
 
+## Parameters
+
+The settings each controller uses in the evaluation (`python -m eval.evaluate`). Every value is read from the code (file in each heading). All controllers run at **20 Hz (dt = 50 ms)** on the same car and track, and in the evaluation they run in **real time** (the simulator does not wait for them; a late answer is applied one step late and counted in `deadline_misses`).
+
+### Pure Pursuit (`controllers/pure_pursuit/pure_pursuit.py`, `PurePursuitParams`)
+| Parameter | Value | Meaning |
+|---|---|---|
+| `ld_min` | 0.4 m | look-ahead at standstill |
+| `k_v` | 0.15 s | look-ahead grows with speed: L_d = ld_min + k_v·v |
+| `understeer_comp` | on | steering × (1 + K v²/L) |
+| `lat_margin` | 0.9 | speed profile uses 90 % of the car's lateral grip a_lat_max |
+| `brake_margin` / `accel_margin` | 0.7 / 1.0 | share of max braking / acceleration in the speed profile |
+| `ds` | 0.1 m | spacing of the speed profile |
+| `k_p` | 3.0 1/s | proportional gain on speed error |
+| `preview` | 0.3 s | reads the speed profile this far ahead (actuator lag) |
+
+### MPCC (`controllers/mpc/driver.py` presets `RACE` / `ROBUST`, defaults in `controllers/mpc/dynamic_mpcc.py`, `DynamicConfig`)
+| Parameter | RACE | ROBUST | Meaning |
+|---|---|---|---|
+| model | dynamic bicycle, Pacejka tires | same | kinematic MPCC (horizon 12) launches the car below 1.5 m/s |
+| `horizon` | 8 | 8 | steps of 50 ms (0.4 s) |
+| `substeps` | 2 | 2 | RK4 substeps per step |
+| `speed` | 8.0 m/s | 8.0 m/s | speed cap |
+| `lat_frac` | **0.92** | **0.62** | share of a_lat_max the speed plan uses (ROBUST leaves ~30 % grip spare) |
+| `brake_frac` | 0.75 | 0.75 | share of max braking in the speed plan |
+| `racing_line`, `line_margin` | min-curvature line, 0.30 m | same | reference line and its distance from the road edge |
+| `q_contour` | 220 | 220 | weight on lateral error to the racing line |
+| `q_speed` | 12 | 12 | weight on speed-target tracking |
+| `margin_extra` | 0.03 m | 0.03 m | road-edge margin on top of half the car width |
+| `soft_bounds` | on | on | road edges and top speed as penalised slack constraints |
+| solver | CasADi + IPOPT, `max_iter` 120, `tol` 1e-4 | same | |
+| real-time settings | JIT-compiled to C, primal + dual warm start, `mu_init` 1e-3, **12 ms cap per solve** (`max_cpu_time`) | same | on a failed or capped solve: next input of the previous plan, then one cold retry, then brake |
+
+### MPPI (`controllers/mppi/mppi.py`, `MPPIConfig` defaults)
+| Parameter | Value | Meaning |
+|---|---|---|
+| `samples` (K) | 512 | rollouts per control step |
+| `horizon` (N) | 20 | steps of 50 ms (1 s look-ahead) |
+| `sigma_accel` / `sigma_steer` | 2.0 m/s² / 0.04 rad | exploration noise |
+| `lam` (λ) | 1.0 | temperature: smaller trusts the best rollouts more |
+| `speed` | 8.0 m/s | speed cap |
+| `lat_frac` | 0.85 | share of a_lat_max in the speed plan |
+| `line_margin` | 0.30 m | racing line distance from the road edge |
+| `q_contour` / `q_speed` / `q_progress` | 20 / 1 / 2 | lateral error to the line / speed error / reward per metre of progress |
+| `q_edge`, `edge_margin` | 2000, 0.15 m | penalty for leaving the road (half car width + margin) |
+| `q_grip`, `grip_frac` | 50, 1.0 | penalty on lateral acceleration above a_lat_max |
+| `q_dsteer` | 2.0 | penalty on steering changes |
+| `seed` | 0 | |
+
+### PPO (`controllers/ppo/train.py`, `controllers/ppo/wrapper.py`; evaluated model `runs/ppo/dr_s2_mj`, `config.json`)
+| Parameter | Value | Meaning |
+|---|---|---|
+| algorithm | Stable-Baselines3 PPO, `MlpPolicy` | |
+| network | actor 64-64, critic 64-64 (separate) | only the actor runs at race time |
+| observation (15-D) | vx, vy, yaw rate, steering angle δ, lateral error e_c, heading error e_ψ, previous throttle and steering, track curvature at 0.5/1.0/1.5/2.0/2.5/3.0 m ahead, half track width | normalised with frozen `VecNormalize` statistics (clip 10) |
+| action | [throttle, steering] in [-1, 1] | deterministic (mean action) at evaluation |
+| reward | w_prog·Δs − w_c·e_c² − w_ψ·e_ψ² − w_du·\|u − u_prev\|² − w_time, −r_crash on leaving the road | w_prog 1.0, w_c 0.05, w_ψ 0.05, w_du 0.05, w_time 0.01, r_crash 10 |
+| training steps | 1,000,000 | 8 parallel envs, MuJoCo car, training track only |
+| `learning_rate` | 3e-4 | |
+| `n_steps` × envs | 2048 × 8 | rollout per update |
+| `batch_size` / `n_epochs` | 64 / 10 | |
+| `gamma` / `gae_lambda` | 0.99 / 0.95 | |
+| `clip_range` / `ent_coef` | 0.2 / 0.0 | |
+| friction randomization | μ ~ U(0.6, 1.0), new value each episode | why PPO stays on the road at μ 0.7 |
+| model selection | per run: best checkpoint by deterministic eval on the training track (every 50k steps). Across runs: seed 2 = best of 5 seeds on the training track (0 off-track events at μ 1.0 and 0.7, then fastest μ 0.7 lap); all 5 seeds in [`controllers/ppo/RESULTS.md`](controllers/ppo/RESULTS.md) | the hidden track is never used for training or selection |
+
 ## Racing lines
 
 Each controller's best lap on the **hidden track**, coloured by speed (dark = fast). Left: normal grip. Right: 30 % less grip, controllers not told; MPCC and MPCC robust run wide at the first corner and stop there; Pure Pursuit keeps its speed, spins out and wanders across the grass; PPO and MPPI complete the lap. All 30 maps (both tracks, 3 grip conditions): [`docs/eval/2026-12-08/`](docs/eval/2026-12-08/README.md#5-racing-lines-coloured-by-speed-speed-maps).
