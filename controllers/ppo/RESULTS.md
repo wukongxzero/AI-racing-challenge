@@ -102,3 +102,45 @@ Per seed (mean lap time s / off-track events):
 Reproduce one run: `python -m controllers.ppo.train --run-name dr_s1_mj --car mujoco --mu-range 0.6 1.0 --seed 1`
 and `python -m controllers.ppo.evaluate runs/ppo/dr_s1_mj --car mujoco --track hidden --mu-scale 0.7`.
 Needs `mujoco==4.0.1` (`requirements.txt`).
+
+---
+
+# Extra PPO runs behind the final report (2026-12-16)
+
+Evaluation as above: 3 laps, standing start, deterministic, `best/` checkpoint. Per-run numbers:
+`eval_results_2026-12-16_report_checks.csv`.
+
+## MuJoCo-trained seeds on the NumPy car (no retraining, μ 1.0)
+
+Laps finished of 3 / off-track events / mean lap of the finished laps:
+
+| Run | Training track | Hidden track |
+|---|---|---|
+| `dr_s0_mj` | 0 / 1 / – | 3 / 2 / 19.45 s |
+| `dr_s1_mj` | 3 / 18 / 37.05 s | 3 / 18 / 27.87 s |
+| `dr_s2_mj` (reported) | 3 / 0 / 24.27 s | 3 / 0 / 19.37 s |
+| `dr_s3_mj` | 1 / 1 / 24.04 s | 3 / 2 / 19.17 s |
+| `dr_s4_mj` | 0 / 6 / – | 0 / 1 / – |
+
+Only seed 2 drives both tracks cleanly, and it is slower than on the MuJoCo car (19.36 s / 15.22 s).
+
+## Smoothness penalty removed (`w_du = 0`, NumPy car, one seed, μ 1.0)
+
+RMS rate of change of the steering command (1/s, [-1, 1] scale):
+
+| Run | Training track | Hidden track |
+|---|---|---|
+| `full_v0fix` (`w_du = 0.05`) | 2.27 | 1.13 |
+| `full_du0` (`w_du = 0`) | 18.56 (8.2×) | 15.80 (14×) |
+
+## PPO trained at fixed grip (MuJoCo car, 3 seeds)
+
+Laps finished of 3 / off-track events:
+
+| Run | Train μ 1.0 | Train μ 0.7 | Hidden μ 1.0 | Hidden μ 0.7 |
+|---|---|---|---|---|
+| `full_s0_mj` | 3 / 0 | 0 / 2 | 3 / 0 | 0 / 3 |
+| `full_s1_mj` | 3 / 0 | 3 / 24 | 3 / 0 | 1 / 9 |
+| `full_s2_mj` | 3 / 0 | 0 / 4 | 3 / 2 | 0 / 4 |
+
+At μ 0.7 all three leave the road on both tracks.
